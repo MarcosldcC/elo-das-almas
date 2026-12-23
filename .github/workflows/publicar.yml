@@ -1,0 +1,64 @@
+name: Publicar versão
+
+# Publica quando config/version em project.godot muda e chega à branch main.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+env:
+  GODOT: 4.8-stable
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ver se a versão é nova
+        id: versao
+        run: |
+          v=$(grep -oP 'config/version="\K[0-9]+\.[0-9]+\.[0-9]+' project.godot)
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" >/dev/null 2>&1; then echo "nova=nao" >> "$GITHUB_OUTPUT"; else echo "nova=sim" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Baixar a Godot
+        if: steps.versao.outputs.nova == 'sim'
+        run: |
+          url=https://github.com/godotengine/godot/releases/download/$GODOT
+          mkdir -p ~/ferramenta && cd ~/ferramenta
+          curl -fsSL -O $url/Godot_v${GODOT}_linux.x86_64.zip -O $url/Godot_v${GODOT}_export_templates.tpz -O $url/SHA512-SUMS.txt
+          sha512sum --check --ignore-missing --strict SHA512-SUMS.txt
+          unzip -q Godot_v${GODOT}_linux.x86_64.zip
+          destino=~/.local/share/godot/export_templates/4.8.stable
+          mkdir -p $destino
+          unzip -qjo Godot_v${GODOT}_export_templates.tpz 'templates/windows_release_x86_64*' templates/version.txt -d $destino
+
+      - name: Testar a história
+        if: steps.versao.outputs.nova == 'sim'
+        run: |
+          g=~/ferramenta/Godot_v${GODOT}_linux.x86_64
+          $g --headless --import >/dev/null 2>&1 || true
+          timeout 600 $g --headless res://testes/roteiro.tscn | tee teste.log | grep -E "ok|FALHA|RESULTADO"
+          grep -q "RESULTADO: TUDO CERTO" teste.log
+
+      - name: Empacotar
+        if: steps.versao.outputs.nova == 'sim'
+        run: |
+          gh release download --pattern versao.json --output anterior.json || echo '{}' > anterior.json
+          python3 ferramentas/empacotar.py ../saida --godot ~/ferramenta/Godot_v${GODOT}_linux.x86_64 --anterior anterior.json
+
+      - name: Publicar
+        if: steps.versao.outputs.nova == 'sim'
+        run: |
+          rm -rf ../saida/obra
+          gh release create "v${{ steps.versao.outputs.v }}" ../saida/* --title "Versão ${{ steps.versao.outputs.v }}" --notes-file NOVIDADES.md --target "$GITHUB_SHA"

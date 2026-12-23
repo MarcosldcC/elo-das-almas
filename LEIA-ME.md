@@ -1,0 +1,87 @@
+# Elo das Almas
+
+RPG de ação 3D feito em Godot 4.8. Capítulo 1 jogável do começo ao fim.
+
+## Jogar
+
+Abra `Elo das Almas.exe`. Ele procura a versão mais nova, baixa só o que mudou e abre o jogo. Sem internet, abre a versão já instalada. Os progressos ficam guardados entre as versões.
+
+## Lançar uma versão
+
+1. Aumente `config/version` em `project.godot` (exemplo: 0.3.0 para 0.3.1).
+2. Escreva o que mudou em `NOVIDADES.md`.
+3. Envie para a branch `main`. O GitHub testa, empacota e publica sozinho.
+
+Não apague versões antigas em Releases: a arte de uma versão pode estar guardada em outra anterior.
+
+## Abrir no editor
+
+1. Baixe a Godot 4.8 (versão padrão, sem .NET) em godotengine.org.
+2. Na tela inicial, clique em Importar e escolha o arquivo `project.godot`.
+3. Aperte F5 para jogar.
+
+## Controles
+
+| Ação | Teclado e mouse | Controle |
+|---|---|---|
+| Mover / olhar | WASD / mouse | Analógicos |
+| Correr | Shift | L3 |
+| Esquivar | Espaço | B |
+| Golpe / golpe pesado | Botão esquerdo / direito | RB / LB |
+| Interagir, prender alma | E | A |
+| Poder da alma / trocar alma | Q / R | Y / direcional direito |
+| Poção | F | X |
+| Travar mira | T | R3 |
+| Atributos / mapa / pausa | Tab / M / Esc | Back / direcional para cima / Start |
+
+## Onde mexer
+
+| Quero mudar | Arquivo |
+|---|---|
+| Vida, dano e golpes dos inimigos | `scripts/dados/criaturas.gd` |
+| Missões | `scripts/dados/missoes.gd` |
+| Posição de regiões, inimigos e fogueiras | `scripts/dados/regioes.gd` |
+| Falas e história | `scripts/principal.gd` |
+| Árvores, casas, céu e cores do mapa | `scripts/mundo/mundo.gd` |
+| Combate e câmera do herói | `scripts/personagens/jogador.gd` |
+| Telas e menus | `scripts/interface/` |
+| Molduras, barras e ícones | `ferramentas/desenhar_interface.py` |
+| Desenho das folhas | `ferramentas/desenhar_folhas.py` |
+| Moradores e retratos | `scripts/dados/elenco.gd` e `testes/retratos.tscn` |
+
+## Testes
+
+    godot --headless res://testes/roteiro.tscn      # joga a história inteira
+    godot --headless res://testes/equilibrio.tscn   # mede a dificuldade dos chefes
+
+Atenção: `roteiro.tscn` apaga a gravação local do jogo.
+
+## Créditos
+
+Pode vender o jogo. As licenças CC BY e MIT exigem manter estes créditos com ele. Os textos completos estão em `licencas/`.
+
+**CC0 (sem exigência)**
+
+- Quaternius (quaternius.com): árvores e plantas, corpos, roupas, animações, lobo, cervo e aranha
+- Poly Haven (polyhaven.com): texturas, rochas, estátua, barris e outros objetos
+- Kenney (kenney.nl): cripta, grades e peças do cemitério
+- "Staff - Low Poly Medieval, CC0", de Avramania
+
+**MIT**
+
+- The Lost Storm contributors: casas, muros, colunas e parte das armas (github.com/marginsystems/the-lost-storm)
+
+**CC BY 4.0 (creativecommons.org/licenses/by/4.0), modelos do Sketchfab adaptados**
+
+- "Free Pack - Human Skeleton", de PolyOne Studio
+- "Skull downloadable", de martinjario
+- "Evil Helmet", de Pappak
+- "Visored Barbuta Helmet", de Multipainkiller Studio
+- "Stylized Necromancer Staff", de RoyArcane
+- "Silver Bladed weapons - Fantasy weapon set", de Peter Nox
+- "High Templar Fantasy Greatsword", de Joan LP
+- "Damascus Longsword", de Aparicio Silva 3D
+
+**SIL Open Font License**: Cinzel e Alegreya Sans.
+
+Interface, ícones, folhas, sons, músicas, história e código foram feitos para este projeto.

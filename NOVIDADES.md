@@ -1,0 +1,4 @@
+- Atualização automática: abra pelo inicializador e ele baixa só o que mudou.
+- Interface nova em couro e ouro, com mapa na tecla M.
+- Mundo refeito com mata de outono, montanhas, lago, lava e ruínas.
+- Personagens, inimigos e chefes novos.
