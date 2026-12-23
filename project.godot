@@ -2,7 +2,7 @@ config_version=5
 
 [application]
 config/name="Elo das Almas"
-config/version="0.3.0"
+config/version="0.4.0"
 run/main_scene="res://cenas/principal.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 config/icon="res://icone.svg"
@@ -11,6 +11,7 @@ boot_splash/show_image=false
 
 [autoload]
 Recursos="*res://scripts/nucleo/recursos.gd"
+Opcoes="*res://scripts/nucleo/opcoes.gd"
 Jogo="*res://scripts/nucleo/jogo.gd"
 Audio="*res://scripts/nucleo/audio.gd"
 

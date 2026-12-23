@@ -20,6 +20,7 @@ func _ready() -> void:
 		_sons[nome] = load("res://sons/%s.wav" % nome)
 	for i in VOZES:
 		var voz := AudioStreamPlayer.new()
+		voz.bus = "Efeitos"
 		add_child(voz)
 		_vozes.append(voz)
 	_calma = _criar_musica("musica")
@@ -55,6 +56,7 @@ func _criar_musica(nome: String) -> AudioStreamPlayer:
 	faixa.loop_end = int(faixa.get_length() * faixa.mix_rate)
 	var tocador := AudioStreamPlayer.new()
 	tocador.stream = faixa
+	tocador.bus = "Musica"
 	tocador.volume_db = VOLUME_MUSICA if nome == "musica" else -60.0
 	add_child(tocador)
 	return tocador

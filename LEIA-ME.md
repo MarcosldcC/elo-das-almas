@@ -32,7 +32,10 @@ Não apague versões antigas em Releases: a arte de uma versão pode estar guard
 | Poder da alma / trocar alma | Q / R | Y / direcional direito |
 | Poção | F | X |
 | Travar mira | T | R3 |
+| Montar no cervo | H | direcional para baixo |
 | Atributos / mapa / pausa | Tab / M / Esc | Back / direcional para cima / Start |
+
+As teclas podem ser trocadas em Configurações, dentro do jogo.
 
 ## Onde mexer
 
@@ -40,9 +43,16 @@ Não apague versões antigas em Releases: a arte de uma versão pode estar guard
 |---|---|
 | Vida, dano e golpes dos inimigos | `scripts/dados/criaturas.gd` |
 | Missões | `scripts/dados/missoes.gd` |
-| Posição de regiões, inimigos e fogueiras | `scripts/dados/regioes.gd` |
+| Posição de regiões, estradas, rios, inimigos e fogueiras | `scripts/dados/regioes.gd` |
+| Forma do relevo e da água | `scripts/mundo/terreno.gd` |
+| Lugares com baú | `scripts/mundo/lugares.gd` |
+| Alcance e peso do mundo por qualidade | `scripts/mundo/pedacos.gd` |
+| Clima e raios | `scripts/mundo/clima.gd` |
+| Chance de captura | `CHANCES` em `scripts/nucleo/jogo.gd` |
+| Opções e teclas de fábrica | `scripts/nucleo/opcoes.gd` |
 | Falas e história | `scripts/principal.gd` |
-| Árvores, casas, céu e cores do mapa | `scripts/mundo/mundo.gd` |
+| Árvores e capim | `scripts/mundo/plantas.gd` |
+| Casas, regiões, luz e pontes | `scripts/mundo/mundo.gd` |
 | Combate e câmera do herói | `scripts/personagens/jogador.gd` |
 | Telas e menus | `scripts/interface/` |
 | Molduras, barras e ícones | `ferramentas/desenhar_interface.py` |
@@ -53,6 +63,13 @@ Não apague versões antigas em Releases: a arte de uma versão pode estar guard
 
     godot --headless res://testes/roteiro.tscn      # joga a história inteira
     godot --headless res://testes/equilibrio.tscn   # mede a dificuldade dos chefes
+
+    godot --headless res://testes/peso.tscn         # trancos ao atravessar o reino a galope
+    godot --headless res://testes/reino.tscn        # tamanho das estradas e ladeiras
+
+Depois de mudar `regioes.gd` ou `terreno.gd`, refaça o mapa:
+
+    godot --headless --path . -s ferramentas/desenhar_mapa.gd
 
 Atenção: `roteiro.tscn` apaga a gravação local do jogo.
 

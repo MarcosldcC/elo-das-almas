@@ -47,6 +47,7 @@ func montar(dados: Dictionary) -> void:
 	var ossatura := "esqueleto" if base == "skeleton" else base
 	var arquivos: Array = ["humanoid", "combat"] if base == "skeleton" else MOVIMENTOS.map(func(m: String) -> String: return "universal/" + m)
 	_anim.add_animation_library("", Animacoes.biblioteca(ossatura, arquivos, _esqueleto, modelo))
+	Poses.acrescentar(_anim.get_animation_library(""), _esqueleto, modelo)
 	_anim.play(_parado)
 	_anim.seek(randf() * 1.5)
 
@@ -59,6 +60,21 @@ func mover(velocidade: float) -> void:
 		return
 	var anim := _andar if velocidade < 2.6 else (_correr if velocidade < 7.4 else "Sprint")
 	_anim.play(anim, 0.2, clampf(velocidade / float(PASSADA[anim]), 0.7, 1.8))
+
+
+## Dentro d'água: braçadas quando avança, pedaladas quando para.
+func nadar(velocidade: float) -> void:
+	if _morto or not _anim.has_animation("Nadar"):
+		return
+	if velocidade > 0.4:
+		_anim.play("Nadar", 0.3, clampf(velocidade / 3.4, 0.7, 1.5))
+	else:
+		_anim.play("Boiar", 0.4)
+
+
+func cavalgar(velocidade: float) -> void:
+	if not _morto:
+		_anim.play("Cavalgar", 0.2, clampf(velocidade / 9.0, 0.15, 1.6))
 
 
 func atacar(anim: String, prep: float, rec: float) -> void:

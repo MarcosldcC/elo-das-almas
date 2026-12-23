@@ -8,13 +8,13 @@ signal almas_mudaram
 signal aviso(titulo: String, texto: String)
 
 const ARQUIVO := "user://jornada_v2.json"
-const OPCOES := "user://opcoes.cfg"
-const QUALIDADES := ["alta", "média", "baixa"]
 const PONTOS_POR_NIVEL := 3
 const ATRIBUTO_INICIAL := 5
 const VAGAS_BASE := 2
 const VAGAS_MAX := 4
-const LIMITE_ELO := 6 ## quantos níveis acima do seu uma alma ainda pode ser presa
+## Captura: [até quantos níveis acima do seu, chance por tentativa]. Além do último, é impossível.
+const CHANCES := [[0, 0.85], [2, 0.6], [4, 0.35], [7, 0.12]]
+const DANO_POR_AFIACAO := 3.0
 const POCOES_MAX := 4
 const NOMES_ATRIBUTOS := {
 	"forca": "Força", "vitalidade": "Vitalidade", "agilidade": "Agilidade", "espirito": "Espírito",
@@ -34,9 +34,10 @@ var pocoes := POCOES_MAX
 var fogueira := 0
 var morte_definitiva := false
 var destino_aldric := ""
-
-## 0 = alta, 1 = média, 2 = baixa. Vale para a máquina, não para a jornada.
-var qualidade := 0
+var ouro := 0
+var afiacao := 0
+var baus: Array[int] = [] ## números dos lugares cujo baú já foi aberto
+var descobertos: Array[int] = []
 
 ## Referências da cena atual, preenchidas por principal.gd.
 var mundo: Mundo
@@ -47,10 +48,6 @@ var bloqueado := true
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_registrar_controles()
-	var opcoes := ConfigFile.new()
-	if opcoes.load(OPCOES) == OK:
-		qualidade = clampi(int(opcoes.get_value("video", "qualidade", 0)), 0, QUALIDADES.size() - 1)
 	reiniciar()
 
 
@@ -71,15 +68,10 @@ func reiniciar() -> void:
 	fogueira = 0
 	morte_definitiva = false
 	destino_aldric = ""
-
-
-func trocar_qualidade() -> void:
-	qualidade = (qualidade + 1) % QUALIDADES.size()
-	var opcoes := ConfigFile.new()
-	opcoes.set_value("video", "qualidade", qualidade)
-	opcoes.save(OPCOES)
-	if is_instance_valid(mundo):
-		mundo.aplicar_qualidade()
+	ouro = 0
+	afiacao = 0
+	baus = []
+	descobertos = []
 
 
 # --- Atributos derivados -----------------------------------------------------
@@ -89,7 +81,7 @@ func vida_maxima() -> int:
 
 
 func dano_base() -> float:
-	return 6.0 + float(atributos.forca) * 1.6 + nivel * 1.5 + (18.0 if tem_lamina else 0.0)
+	return 6.0 + float(atributos.forca) * 1.6 + nivel * 1.5 + (18.0 if tem_lamina else 0.0) + afiacao * DANO_POR_AFIACAO
 
 
 func folego_maximo() -> float:
@@ -142,18 +134,36 @@ func gastar_ponto(atributo: String) -> void:
 	almas_mudaram.emit()
 
 
-## Tenta prender a alma. Se não houver vaga, a mais antiga é libertada.
-func prender_alma(tipo: String) -> bool:
-	if int(Criaturas.DADOS[tipo].nivel) > nivel + LIMITE_ELO:
-		aviso.emit("A alma resistiu", "Ela está mais de %d níveis acima de você" % LIMITE_ELO)
-		return false
-	if almas.size() >= vagas_de_alma():
-		almas.pop_front()
-	almas.append(tipo)
-	alma_ativa = almas.size() - 1
+## Chance de prender uma alma deste nível em uma tentativa, de 0 a 1.
+func chance_de_prender(nivel_da_alma: int) -> float:
+	for faixa: Array in CHANCES:
+		if nivel_da_alma - nivel <= int(faixa[0]):
+			return faixa[1]
+	return 0.0
+
+
+func ha_vaga() -> bool:
+	return almas.size() < vagas_de_alma()
+
+
+## Guarda a alma. "sai" é a posição da que será libertada quando não há vaga.
+func guardar_alma(tipo: String, sai := -1) -> void:
+	if sai >= 0 and sai < almas.size():
+		almas[sai] = tipo
+		alma_ativa = sai
+	else:
+		almas.append(tipo)
+		alma_ativa = almas.size() - 1
 	almas_mudaram.emit()
-	avancar_se("alma")
-	return true
+
+
+func preco_de_afiar() -> int:
+	return 60 + 60 * afiacao
+
+
+## O cervo de Tomé acompanha Kaion depois da primeira conversa.
+func tem_montaria() -> bool:
+	return missao > 0
 
 
 func trocar_alma() -> void:
@@ -197,7 +207,7 @@ func gravar() -> void:
 		"nivel": nivel, "xp": xp, "pontos": pontos, "atributos": atributos, "almas": almas,
 		"missao": missao, "contagem": contagem, "chefes_mortos": chefes_mortos,
 		"tem_lamina": tem_lamina, "fogueira": fogueira, "morte_definitiva": morte_definitiva,
-		"destino_aldric": destino_aldric,
+		"destino_aldric": destino_aldric, "ouro": ouro, "afiacao": afiacao, "baus": baus, "descobertos": descobertos,
 	}))
 
 
@@ -227,54 +237,15 @@ func carregar() -> bool:
 	fogueira = clampi(int(d.get("fogueira", 0)), 0, Regioes.FOGUEIRAS.size() - 1)
 	morte_definitiva = bool(d.get("morte_definitiva", false))
 	destino_aldric = str(d.get("destino_aldric", ""))
+	ouro = maxi(int(d.get("ouro", 0)), 0)
+	afiacao = clampi(int(d.get("afiacao", 0)), 0, 99)
+	for numero: Variant in d.get("baus", []):
+		baus.append(int(numero))
+	for numero: Variant in d.get("descobertos", []):
+		descobertos.append(int(numero))
 	return true
 
 
 func apagar_gravacao() -> void:
 	if existe_gravacao():
 		DirAccess.remove_absolute(ARQUIVO)
-
-
-# --- Controles ---------------------------------------------------------------
-
-func _registrar_controles() -> void:
-	var teclas := {
-		"frente": KEY_W, "tras": KEY_S, "esquerda": KEY_A, "direita": KEY_D,
-		"correr": KEY_SHIFT, "esquivar": KEY_SPACE, "interagir": KEY_E, "habilidade": KEY_Q,
-		"trocar_alma": KEY_R, "pocao": KEY_F, "travar": KEY_T, "painel": KEY_TAB, "mapa": KEY_M, "pausar": KEY_ESCAPE,
-	}
-	var botoes := {
-		"esquivar": JOY_BUTTON_B, "interagir": JOY_BUTTON_A, "habilidade": JOY_BUTTON_Y,
-		"trocar_alma": JOY_BUTTON_DPAD_RIGHT, "pocao": JOY_BUTTON_X, "travar": JOY_BUTTON_RIGHT_STICK,
-		"painel": JOY_BUTTON_BACK, "pausar": JOY_BUTTON_START, "mapa": JOY_BUTTON_DPAD_UP, "correr": JOY_BUTTON_LEFT_STICK,
-		"atacar": JOY_BUTTON_RIGHT_SHOULDER, "ataque_pesado": JOY_BUTTON_LEFT_SHOULDER,
-	}
-	var eixos := {
-		"frente": [JOY_AXIS_LEFT_Y, -1.0], "tras": [JOY_AXIS_LEFT_Y, 1.0],
-		"esquerda": [JOY_AXIS_LEFT_X, -1.0], "direita": [JOY_AXIS_LEFT_X, 1.0],
-		"olhar_cima": [JOY_AXIS_RIGHT_Y, -1.0], "olhar_baixo": [JOY_AXIS_RIGHT_Y, 1.0],
-		"olhar_esquerda": [JOY_AXIS_RIGHT_X, -1.0], "olhar_direita": [JOY_AXIS_RIGHT_X, 1.0],
-	}
-	for acao: String in teclas:
-		var evento := InputEventKey.new()
-		evento.physical_keycode = teclas[acao]
-		_ligar(acao, evento)
-	for acao: String in {"atacar": 0, "ataque_pesado": 0}:
-		var evento := InputEventMouseButton.new()
-		evento.button_index = MOUSE_BUTTON_LEFT if acao == "atacar" else MOUSE_BUTTON_RIGHT
-		_ligar(acao, evento)
-	for acao: String in botoes:
-		var evento := InputEventJoypadButton.new()
-		evento.button_index = botoes[acao]
-		_ligar(acao, evento)
-	for acao: String in eixos:
-		var evento := InputEventJoypadMotion.new()
-		evento.axis = eixos[acao][0]
-		evento.axis_value = eixos[acao][1]
-		_ligar(acao, evento)
-
-
-func _ligar(acao: String, evento: InputEvent) -> void:
-	if not InputMap.has_action(acao):
-		InputMap.add_action(acao, 0.25)
-	InputMap.action_add_event(acao, evento)

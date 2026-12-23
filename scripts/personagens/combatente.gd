@@ -7,6 +7,8 @@ signal vida_mudou
 
 const GRAVIDADE := 26.0
 const GRUPO := "combatentes"
+const LINHA_DAGUA := 1.3 ## quanto do corpo fica debaixo d'água ao nadar
+const RITMO_NADO := 0.62
 
 var nome := ""
 var nivel := 1
@@ -20,6 +22,9 @@ var corpo: Corpo
 var _empurrao := Vector3.ZERO
 var _atordoado := 0.0
 var _lento := 0.0
+## Atravessa água funda. Quem não nada para na margem.
+var nada := false
+var nadando := false
 
 
 func preparar_colisao(tamanho: float) -> void:
@@ -103,12 +108,39 @@ func deslocar(desejado: Vector3, delta: float) -> void:
 	_lento = maxf(_lento - delta, 0.0)
 	var fator := 0.4 if _lento > 0.0 else 1.0
 	_empurrao = _empurrao.move_toward(Vector3.ZERO, 22.0 * delta)
+	_sentir_agua()
+	if nadando:
+		fator *= RITMO_NADO
 	var plano := desejado * fator + _empurrao + _separacao()
-	velocity = Vector3(plano.x, velocity.y - GRAVIDADE * delta, plano.z)
-	if is_on_floor() and velocity.y < 0.0:
-		velocity.y = -1.0
+	if not nada and global_position.y < 3.0:
+		plano = _parar_na_margem(plano)
+	if nadando:
+		var boiar := (Terreno.NIVEL_AGUA - LINHA_DAGUA * corpo.scale.y - global_position.y) * 5.0
+		velocity = Vector3(plano.x, clampf(boiar, -6.0, 5.0), plano.z)
+	else:
+		velocity = Vector3(plano.x, velocity.y - GRAVIDADE * delta, plano.z)
+		if is_on_floor() and velocity.y < 0.0:
+			velocity.y = -1.0
 	move_and_slide()
 	_manter_no_mundo()
+
+
+## Só vale a conta do relevo quando os pés já estão abaixo do nível da água.
+func _sentir_agua() -> void:
+	if global_position.y > Terreno.NIVEL_AGUA - 0.8:
+		nadando = false
+	else:
+		nadando = nada and Terreno.fundo_demais(Vector2(global_position.x, global_position.z))
+
+
+func _parar_na_margem(plano: Vector3) -> Vector3:
+	if plano.length_squared() < 0.01:
+		return plano
+	var passo := plano.normalized() * (raio + 0.7)
+	var adiante := Vector2(global_position.x + passo.x, global_position.z + passo.z)
+	if Terreno.margem(adiante) > 1.0 or Terreno.altura(adiante) > -0.7:
+		return plano
+	return Vector3.ZERO
 
 
 func _separacao() -> Vector3:
@@ -134,8 +166,12 @@ func _manter_no_mundo() -> void:
 		plano = plano.normalized() * limite
 		global_position.x = plano.x
 		global_position.z = plano.y
-	if global_position.y < -30.0:
-		global_position.y = Jogo.mundo.altura(plano) + 1.0
+	# Rede de segurança para quem aparece antes de o chão ser carregado.
+	if not is_on_floor() and not nadando and velocity.y < -3.0:
+		var chao := Terreno.altura(plano)
+		if global_position.y < chao - 1.2:
+			global_position.y = chao + 0.4
+			velocity.y = 0.0
 
 
 func _ao_morrer() -> void:

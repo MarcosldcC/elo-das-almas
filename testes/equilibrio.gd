@@ -30,11 +30,9 @@ func _lutar(p: Node3D, tipo: String, nivel: int, lamina: bool) -> void:
 	var j := Jogo.jogador
 	j.restaurar()
 	p._povoar()
-	var chefe: Criatura
-	for inimigo: Criatura in p._inimigos:
-		if inimigo.tipo == tipo:
-			chefe = inimigo
-			break
+	var chefe: Criatura = p.inimigo_mais_perto(tipo, Regioes.BOSQUE)
+	j.global_position = chefe.global_position
+	await p._mundo.aguardar(Vector2(chefe.casa.x, chefe.casa.z))
 	j.global_position = chefe.global_position + Vector3(0, 0.5, 6)
 	j.invocar_almas()
 	Jogo.bloqueado = false

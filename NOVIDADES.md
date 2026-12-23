@@ -1,4 +1,9 @@
-- Atualização automática: abra pelo inicializador e ele baixa só o que mudou.
-- Interface nova em couro e ouro, com mapa na tecla M.
-- Mundo refeito com mata de outono, montanhas, lago, lava e ruínas.
-- Personagens, inimigos e chefes novos.
+- Reino gigante: cerca de 5,4 km de estrada do Refúgio ao Trono, mais de 15 minutos a pé.
+- 74 lugares para achar, cada um com baú e quase todos com guardas; mais de 450 inimigos, mais fortes conforme a região.
+- Muito mais leve: só o entorno fica carregado. Qualidade escolhida para o seu PC, e nitidez que se ajusta sozinha.
+- Tela de configurações: vídeo, teclas, mouse, som, texto e dificuldade.
+- Montaria: fale com Tomé e aperte H para chamar o cervo.
+- Kaion nada, gastando fôlego. Lobos, cervos e ladrões também; golems, ossadas e aranhas param na margem.
+- Captura por chance: três tentativas, conforme a diferença de nível. Com o elo cheio, você escolhe quem libertar.
+- Clima: chuva, neblina, cinzas e tempestade com raios que caem de verdade.
+- Ouro dos inimigos e baús paga Brasa para afiar sua arma.

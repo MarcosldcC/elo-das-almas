@@ -3,7 +3,8 @@ extends Control
 ## Mapa com a vista aérea real do mundo. Redondo no canto, ou inteiro na tela de mapa.
 
 const LADO_CANTO := 280.0
-const METROS_NO_CANTO := 92.0
+const METROS_NO_CANTO := 230.0
+const LADO_MAPA := 4900.0 ## metros cobertos por mapa.webp, feito por ferramentas/desenhar_mapa.gd
 
 var _inteiro := false
 var _metros := METROS_NO_CANTO
@@ -13,7 +14,7 @@ var _pintura: ShaderMaterial
 static func novo(imagem: Texture2D, lado := LADO_CANTO, inteiro := false) -> Minimapa:
 	var m := Minimapa.new()
 	m._inteiro = inteiro
-	m._metros = Mundo.LADO_MAPA * 0.86 if inteiro else METROS_NO_CANTO
+	m._metros = LADO_MAPA if inteiro else METROS_NO_CANTO
 	m.custom_minimum_size = Vector2.ONE * lado
 	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	m._montar(imagem)
@@ -27,7 +28,7 @@ func _montar(imagem: Texture2D) -> void:
 	_pintura = ShaderMaterial.new()
 	_pintura.shader = load("res://sombreadores/minimapa.gdshader")
 	_pintura.set_shader_parameter("mapa", imagem)
-	_pintura.set_shader_parameter("zoom", _metros / Mundo.LADO_MAPA)
+	_pintura.set_shader_parameter("zoom", _metros / LADO_MAPA)
 	_pintura.set_shader_parameter("redondo", not _inteiro)
 	fundo.material = _pintura
 	add_child(fundo)
@@ -55,11 +56,15 @@ func _draw() -> void:
 	if not is_instance_valid(Jogo.jogador):
 		return
 	var eu := Vector2(Jogo.jogador.global_position.x, Jogo.jogador.global_position.z)
-	var centro := Vector2(0, -4) if _inteiro else eu
-	_pintura.set_shader_parameter("centro", centro / Mundo.LADO_MAPA + Vector2(0.5, 0.5))
+	var centro := Vector2.ZERO if _inteiro else eu
+	_pintura.set_shader_parameter("centro", centro / LADO_MAPA + Vector2(0.5, 0.5))
 	var escala := _raio() * 2.0 / _metros
 	for ponto: Vector2 in Regioes.FOGUEIRAS:
-		_marca((ponto - centro) * escala, 5.5, Color("ff9a3c"))
+		_marca((ponto - centro) * escala, 4.0 if _inteiro else 5.5, Color("ff9a3c"))
+	for i in Jogo.descobertos:
+		if i < Jogo.mundo.lugares.size():
+			var onde: Vector2 = (Jogo.mundo.lugares[i].centro - centro) * escala
+			_marca(onde, 4.5, Color("8a7a66") if i in Jogo.baus else Color("f2d79a"))
 	for no: Node in get_tree().get_nodes_in_group(Combatente.GRUPO):
 		var ser := no as Criatura
 		if ser == null or ser.morto or (_inteiro and not ser.chefe):

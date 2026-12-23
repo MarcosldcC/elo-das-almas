@@ -7,8 +7,8 @@ signal continuar_jornada
 signal voltar_ao_menu
 
 const LETRAS_POR_SEGUNDO := 55.0
-const COMANDOS := [["WASD", "Mover"], ["Shift", "Correr"], ["Espaço", "Esquivar"], ["Clique", "Golpe"], ["Clique dir.", "Golpe pesado"], ["E", "Interagir, prender alma"],
-	["Q", "Poder da alma"], ["R", "Trocar alma"], ["F", "Poção"], ["T", "Travar mira"], ["Tab", "Atributos"], ["M", "Mapa"]]
+const COMANDOS := [["", "Mover"], ["correr", "Correr"], ["esquivar", "Esquivar"], ["atacar", "Golpe"], ["ataque_pesado", "Golpe pesado"], ["interagir", "Interagir, prender alma"],
+	["habilidade", "Poder da alma"], ["trocar_alma", "Trocar alma"], ["pocao", "Poção"], ["travar", "Travar mira"], ["montar", "Montar no cervo"], ["painel", "Atributos"], ["mapa", "Mapa"]]
 
 var _raiz: Control
 var _jogo: Control
@@ -48,10 +48,12 @@ var _dialogo_retrato: Control
 var _dialogo_figura: TextureRect
 var _dialogo_nome: Label
 var _dialogo_texto: Label
-var _dialogo_opcoes: HBoxContainer
+var _dialogo_opcoes: HFlowContainer
 var _dialogo_seguir: Control
 var _tela: Control
 var _painel_aberto := false
+var _fps: Label
+var _ouro: Label
 var _avancar := false
 
 
@@ -106,7 +108,12 @@ func _process(_delta: float) -> void:
 		return
 	var jogador := Jogo.jogador
 	var eu := Vector2(jogador.global_position.x, jogador.global_position.z)
-	_missao_distancia.text = "%d metros" % int(eu.distance_to(Jogo.missao_atual().alvo))
+	var falta := eu.distance_to(Jogo.missao_atual().alvo)
+	_missao_distancia.text = "%d metros" % int(falta) if falta < 1000.0 else "%.1f km" % (falta / 1000.0)
+	_fps.visible = Opcoes.mostrar_fps
+	if _fps.visible:
+		_fps.text = "%d FPS  ·  nitidez %d%%" % [Engine.get_frames_per_second(), roundi(Opcoes.escala_3d() * 100)]
+	_ouro.text = "%d de ouro" % Jogo.ouro
 	if is_instance_valid(_chefe) and not _chefe.morto and _chefe.em_luta and _chefe.distancia_ate(jogador) < 40.0:
 		_chefe_barra.valor = _chefe.vida / _chefe.vida_maxima
 		_chefe_barra.rotulo = "%d / %d" % [ceili(_chefe.vida), int(_chefe.vida_maxima)]
@@ -115,7 +122,7 @@ func _process(_delta: float) -> void:
 	var regiao := Regioes.mais_proxima(eu)
 	if regiao.nome != _regiao_atual and Regioes.dentro(regiao, eu) < 1.0 and not Jogo.bloqueado:
 		_regiao_atual = regiao.nome
-		_anunciar_regiao(regiao)
+		anunciar(regiao.nome)
 	_posicionar_mira(jogador)
 
 
@@ -209,7 +216,7 @@ func _montar_status() -> void:
 	linha.add_theme_constant_override("separation", 8)
 	linha.position = Vector2(162, 126)
 	bloco.add_child(linha)
-	linha.add_child(Estilo.tecla("Tab"))
+	linha.add_child(Estilo.tecla_de("painel"))
 	linha.add_child(Estilo.texto("", 20, Estilo.OURO, Estilo.FORTE))
 	_pontos = linha
 
@@ -240,6 +247,12 @@ func _montar_direita() -> void:
 	_missao_texto.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_missao_texto.custom_minimum_size.x = 215
 	_missao_distancia = Estilo.texto("", 18, Estilo.SUAVE)
+	_ouro = Estilo.texto("", 19, Estilo.OURO, Estilo.FORTE)
+	_ouro.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_fps = Estilo.texto("", 17, Estilo.SUAVE)
+	_fps.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	for rotulo: Label in [_ouro, _fps]:
+		_coluna_direita.add_child(rotulo)
 	for rotulo: Label in [_missao_titulo, _missao_texto, _missao_distancia]:
 		textos.add_child(rotulo)
 
@@ -257,9 +270,7 @@ func _montar_acoes() -> void:
 	linha.add_theme_constant_override("separation", 8)
 	coluna.add_child(linha)
 	_espaco_pocao = Espaco.new()
-	_espaco_pocao.tecla = "F"
 	_espaco_poder = Espaco.new()
-	_espaco_poder.tecla = "Q"
 	linha.add_child(_espaco_pocao)
 	linha.add_child(_espaco_poder)
 	linha.add_child(Estilo.imagem(Estilo.peca("mira"), Vector2(26, 84)))
@@ -267,8 +278,15 @@ func _montar_acoes() -> void:
 		var espaco := Espaco.new()
 		linha.add_child(espaco)
 		_espacos_alma.append(espaco)
-	_espacos_alma[0].tecla = "R"
+	_rotular_teclas()
+	Opcoes.teclas_mudaram.connect(_rotular_teclas)
 	_ancorar(coluna, Control.PRESET_CENTER_BOTTOM, 34)
+
+
+func _rotular_teclas() -> void:
+	for par: Array in [[_espaco_pocao, "pocao"], [_espaco_poder, "habilidade"], [_espacos_alma[0], "trocar_alma"]]:
+		(par[0] as Espaco).tecla = Opcoes.nome_da_tecla(par[1])
+		(par[0] as Espaco).queue_redraw()
 
 
 func _montar_chefe() -> void:
@@ -310,7 +328,7 @@ func _montar_centro() -> void:
 	var linha := HBoxContainer.new()
 	linha.add_theme_constant_override("separation", 12)
 	_dica.add_child(linha)
-	linha.add_child(Estilo.tecla("E"))
+	linha.add_child(Estilo.tecla_de("interagir"))
 	_dica_texto = Estilo.texto("", 23)
 	linha.add_child(_dica_texto)
 	_jogo.add_child(_dica)
@@ -341,12 +359,13 @@ func _montar_dialogo() -> void:
 	_dialogo_texto = Estilo.texto("", 27)
 	_dialogo_texto.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_dialogo_texto.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_dialogo_opcoes = HBoxContainer.new()
-	_dialogo_opcoes.add_theme_constant_override("separation", 16)
+	_dialogo_opcoes = HFlowContainer.new()
+	_dialogo_opcoes.add_theme_constant_override("h_separation", 16)
+	_dialogo_opcoes.add_theme_constant_override("v_separation", 10)
 	var seguir := HBoxContainer.new()
 	seguir.alignment = BoxContainer.ALIGNMENT_END
 	seguir.add_theme_constant_override("separation", 10)
-	seguir.add_child(Estilo.tecla("E"))
+	seguir.add_child(Estilo.tecla_de("interagir"))
 	seguir.add_child(Estilo.texto("continuar", 19, Estilo.SUAVE))
 	_dialogo_seguir = seguir
 	for no: Control in [_dialogo_nome, _dialogo_texto, _dialogo_opcoes, _dialogo_seguir]:
@@ -447,8 +466,8 @@ func avisar(titulo: String, texto: String, icone := "") -> void:
 	t.tween_callback(painel.queue_free)
 
 
-func _anunciar_regiao(regiao: Dictionary) -> void:
-	_regiao_nome.text = regiao.nome
+func anunciar(nome: String) -> void:
+	_regiao_nome.text = nome
 	_regiao.reset_size()
 	_ancorar(_regiao, Control.PRESET_CENTER_TOP, 190)
 	var t := create_tween()
@@ -487,6 +506,7 @@ func perguntar(quem: String, pergunta: String, opcoes: Array) -> int:
 	_dialogo_seguir.visible = false
 	_dialogo_nome.text = quem
 	_mostrar_retrato(quem)
+	_ajustar_letra()
 	_dialogo_texto.text = pergunta
 	_dialogo_texto.visible_ratio = 1.0
 	for antigo in _dialogo_opcoes.get_children():
@@ -506,6 +526,10 @@ func perguntar(quem: String, pergunta: String, opcoes: Array) -> int:
 	return escolha[0]
 
 
+func _ajustar_letra() -> void:
+	_dialogo_texto.add_theme_font_size_override("font_size", roundi(27 * Opcoes.escala_dialogo))
+
+
 func _mostrar_retrato(quem: String) -> void:
 	_dialogo_figura.texture = Elenco.retrato(Elenco.RETRATOS[quem]) if Elenco.RETRATOS.has(quem) else Estilo.peca("icone_alma")
 
@@ -513,6 +537,7 @@ func _mostrar_retrato(quem: String) -> void:
 func _falar(quem: String, conteudo: String) -> void:
 	_dialogo_nome.text = quem
 	_mostrar_retrato(quem)
+	_ajustar_letra()
 	_dialogo_texto.text = conteudo
 	_dialogo_texto.visible_ratio = 0.0
 	_avancar = false
@@ -591,7 +616,8 @@ func _lista_de_comandos(colunas: int) -> GridContainer:
 	for c: Array in COMANDOS:
 		var linha := HBoxContainer.new()
 		linha.add_theme_constant_override("separation", 10)
-		linha.add_child(Estilo.tecla(c[0]))
+		var andar := "".join(["frente", "esquerda", "tras", "direita"].map(Opcoes.nome_da_tecla))
+		linha.add_child(Estilo.tecla(Opcoes.nome_da_tecla(c[0]) if c[0] != "" else andar))
 		linha.add_child(Estilo.texto(c[1], 20, Estilo.SUAVE))
 		grade.add_child(linha)
 	return grade
@@ -635,7 +661,7 @@ func _desenhar_atributos() -> void:
 	(quadro.get_node("Figura") as TextureRect).texture = Elenco.retrato("kaion")
 	esquerda.add_child(quadro)
 	for par: Array in [["Nível", Jogo.nivel], ["Dano", int(Jogo.dano_base())], ["Vida", Jogo.vida_maxima()], ["Crítico", "%d%%" % roundi(Jogo.chance_critico() * 100)],
-			["Arma", "Lâmina do Crepúsculo" if Jogo.tem_lamina else "Adaga gasta"]]:
+			["Ouro", Jogo.ouro], ["Arma", ("Lâmina do Crepúsculo" if Jogo.tem_lamina else "Adaga gasta") + (" +%d" % Jogo.afiacao if Jogo.afiacao > 0 else "")]]:
 		var linha := HBoxContainer.new()
 		var nome := Estilo.texto(par[0], 20, Estilo.SUAVE)
 		nome.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -667,7 +693,7 @@ func _desenhar_atributos() -> void:
 	direita.add_child(Estilo.divisoria())
 	direita.add_child(Estilo.titulo("Almas presas  %d / %d" % [Jogo.almas.size(), Jogo.vagas_de_alma()], 21, Estilo.ALMA))
 	if Jogo.almas.is_empty():
-		direita.add_child(Estilo.texto("Derrote um inimigo e aperte E perto da alma.", 19, Estilo.SUAVE))
+		direita.add_child(Estilo.texto("Derrote um inimigo e chegue perto da alma para prendê-la.", 19, Estilo.SUAVE))
 	for tipo in Jogo.almas:
 		var ficha: Dictionary = Criaturas.DADOS[tipo]
 		var poder: Dictionary = Criaturas.HABILIDADES[ficha.habilidade]
@@ -692,42 +718,41 @@ func _abrir_mapa() -> void:
 	var mapa := Minimapa.novo(_imagem_mapa, 740, true)
 	mapa.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	coluna.add_child(mapa)
+	var vistos := "Lugares achados: %d de %d  ·  Baús abertos: %d" % [Jogo.descobertos.size(), Jogo.mundo.lugares.size(), Jogo.baus.size()]
+	coluna.add_child(Estilo.texto(vistos, 20, Estilo.SUAVE))
 	coluna.add_child(Estilo.botao("Voltar", fechar_tela))
 
 
 func _abrir_pausa() -> void:
-	_pausar_com_tela()
+	if not _painel_aberto:
+		_pausar_com_tela()
 	var coluna := _nova_tela(720, "Pausa")
 	coluna.add_child(_lista_de_comandos(2))
 	coluna.add_child(Estilo.divisoria())
-	coluna.add_child(Estilo.texto("%d quadros por segundo" % Engine.get_frames_per_second(), 19, Estilo.SUAVE))
-	coluna.add_child(Estilo.texto("O jogo grava ao descansar na fogueira e ao avançar na missão.", 19, Estilo.SUAVE))
+	coluna.add_child(Estilo.texto("O jogo grava ao descansar na fogueira, abrir baú e avançar na missão.", 19, Estilo.SUAVE))
 	var continuar := Estilo.botao("Continuar", fechar_tela)
 	coluna.add_child(continuar)
-	coluna.add_child(_botao_qualidade())
-	coluna.add_child(Estilo.botao("Alternar tela cheia", alternar_tela_cheia))
+	coluna.add_child(Estilo.botao("Configurações", func() -> void: _abrir_configuracoes(_abrir_pausa)))
 	coluna.add_child(Estilo.botao("Menu inicial", func() -> void:
 		fechar_tela()
 		voltar_ao_menu.emit()))
 	continuar.grab_focus()
 
 
-func _botao_qualidade() -> Button:
-	var botao: Button
-	botao = Estilo.botao("Qualidade gráfica: %s" % Jogo.QUALIDADES[Jogo.qualidade], func() -> void:
-		Jogo.trocar_qualidade()
-		botao.text = "Qualidade gráfica: %s" % Jogo.QUALIDADES[Jogo.qualidade])
-	return botao
-
-
-func alternar_tela_cheia() -> void:
-	var cheia := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if cheia else DisplayServer.WINDOW_MODE_FULLSCREEN)
+func _abrir_configuracoes(volta: Callable) -> void:
+	var coluna := _nova_tela(980, "Configurações")
+	var tela := Configuracoes.nova()
+	coluna.add_child(tela)
+	var voltar := Estilo.botao("Voltar", volta)
+	coluna.add_child(voltar)
+	voltar.grab_focus()
 
 
 func abrir_menu() -> void:
 	_jogo.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if is_instance_valid(_tela):
+		_tela.queue_free()
 	_tela = _cheio(Control.new(), _raiz)
 	var painel := PanelContainer.new()
 	painel.add_theme_stylebox_override("panel", Estilo.moldura("painel", 72, 56, 48))
@@ -760,9 +785,13 @@ func abrir_menu() -> void:
 		modo.text = "Morte definitiva: %s" % ("sim" if definitiva[0] else "não"))
 	modo.tooltip_text = "Se Kaion morrer, a jornada é apagada"
 	coluna.add_child(modo)
-	coluna.add_child(_botao_qualidade())
+	var dureza: Button
+	dureza = Estilo.botao("Dificuldade: %s" % Opcoes.DIFICULDADES[Opcoes.dificuldade], func() -> void:
+		Opcoes.mudar("dificuldade", (Opcoes.dificuldade + 1) % Opcoes.DIFICULDADES.size())
+		dureza.text = "Dificuldade: %s" % Opcoes.DIFICULDADES[Opcoes.dificuldade])
+	coluna.add_child(dureza)
+	coluna.add_child(Estilo.botao("Configurações", func() -> void: _abrir_configuracoes(abrir_menu)))
 	coluna.add_child(Estilo.botao("Sair", func() -> void: get_tree().quit()))
-	coluna.add_child(_lista_de_comandos(2))
 	var versao := Estilo.texto("Versão %s" % ProjectSettings.get_setting("application/config/version"), 17, Estilo.SUAVE)
 	versao.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	coluna.add_child(versao)

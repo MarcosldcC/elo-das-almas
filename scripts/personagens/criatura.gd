@@ -31,10 +31,14 @@ var _enfurecido := false
 var _passeio := Vector3.ZERO
 var _tempo_passeio := 0.0
 var _reavaliar := 0.0
+var _forca := 1.0 ## dano conforme o nível
+var _molhado := 0.0
 
 
-static func nova(tipo_criatura: String, eh_aliado := false) -> Criatura:
+## nivel_pedido 0 usa o nível da ficha.
+static func nova(tipo_criatura: String, eh_aliado := false, nivel_pedido := 0) -> Criatura:
 	var criatura := Criatura.new()
+	criatura.nivel = nivel_pedido
 	criatura.tipo = tipo_criatura
 	criatura.dados = Criaturas.DADOS[tipo_criatura]
 	criatura.aliado = eh_aliado
@@ -43,10 +47,15 @@ static func nova(tipo_criatura: String, eh_aliado := false) -> Criatura:
 
 func _ready() -> void:
 	nome = dados.nome
-	nivel = dados.nivel
+	nivel = nivel if nivel > 0 else int(dados.nivel)
+	nada = dados.get("nada", false)
 	chefe = dados.get("chefe", false) and not aliado
 	var escala: float = dados.escala
-	vida_maxima = dados.vida
+	var diferenca := nivel - int(dados.nivel)
+	vida_maxima = float(dados.vida) * maxf(1.0 + 0.16 * diferenca, 0.45)
+	_forca = maxf(1.0 + 0.09 * diferenca, 0.5)
+	if not aliado:
+		vida_maxima *= Opcoes.VIDA_INIMIGO[Opcoes.dificuldade]
 	if aliado:
 		# Chefes viram companheiros de tamanho e vida razoáveis.
 		vida_maxima = minf(vida_maxima, 260.0) + int(Jogo.atributos.espirito) * 6.0
@@ -77,6 +86,8 @@ func _physics_process(delta: float) -> void:
 		corpo.mover(0.0)
 		deslocar(Vector3.ZERO, delta)
 		return
+	if not aliado and dados.get("fogo", false) and em_luta:
+		_apagar(delta)
 	if _reavaliar <= 0.0:
 		_reavaliar = 0.3
 		_escolher_alvo()
@@ -97,6 +108,16 @@ func altura_placa() -> float:
 	return base * corpo.scale.x + 0.15
 
 
+## Chuva fere quem é feito de fogo.
+func _apagar(delta: float) -> void:
+	if not Jogo.mundo.clima.chovendo():
+		return
+	_molhado += delta
+	if _molhado > 2.0:
+		_molhado = 0.0
+		receber_dano(vida_maxima * 0.012, global_position, false, 0.0)
+
+
 # --- Decisão -------------------------------------------------------------------
 
 func _escolher_alvo() -> void:
@@ -105,6 +126,8 @@ func _escolher_alvo() -> void:
 	var visao := VISAO_ALIADO if aliado else (VISAO_CHEFE if chefe else VISAO)
 	if em_luta:
 		visao *= 1.8
+	elif not aliado:
+		visao *= Jogo.mundo.clima.visibilidade()
 	var melhor: Combatente
 	var menor := visao
 	for rival in rivais():
@@ -163,21 +186,31 @@ func _ociar(delta: float) -> void:
 	var ritmo := float(dados.velocidade) * 0.4
 	virar_para(direcao, 5.0 * delta)
 	deslocar(direcao * ritmo, delta)
-	corpo.mover(ritmo if direcao != Vector3.ZERO else 0.0)
+	_mexer(ritmo if direcao != Vector3.ZERO else 0.0)
+
+
+func _mexer(ritmo: float) -> void:
+	var humano := corpo as CorpoHumano
+	if nadando and humano:
+		humano.nadar(ritmo)
+		humano.rotation.x = lerp_angle(humano.rotation.x, 1.2 if ritmo > 0.4 else 0.1, 0.1)
+		return
+	corpo.rotation.x = 0.0
+	corpo.mover(ritmo)
 
 
 func _seguir_jogador(delta: float) -> void:
 	var d := Jogo.jogador.global_position - global_position
 	d.y = 0.0
-	if d.length() > DISTANCIA_TELEPORTE:
+	if d.length() > DISTANCIA_TELEPORTE and not (Jogo.jogador.nadando and not nada):
 		global_position = Jogo.jogador.global_position + Vector3(randf_range(-2, 2), 0.5, randf_range(-2, 2))
 		return
 	var ritmo := 0.0
 	if d.length() > DISTANCIA_SEGUIR:
-		ritmo = clampf(d.length() * 1.5, 2.0, 9.0)
+		ritmo = clampf(d.length() * 1.5, 2.0, 18.0 if Jogo.jogador.montado else 9.0)
 	virar_para(d, 8.0 * delta)
 	deslocar(d.normalized() * ritmo, delta)
-	corpo.mover(ritmo)
+	_mexer(ritmo)
 
 
 func _perseguir(delta: float) -> void:
@@ -191,12 +224,12 @@ func _perseguir(delta: float) -> void:
 	virar_para(d, 9.0 * delta)
 	var distancia := distancia_ate(_alvo)
 	var ataque := _ataque_possivel(distancia)
-	if not ataque.is_empty():
+	if not ataque.is_empty() and not nadando:
 		_iniciar_ataque(ataque)
 		return
 	var ritmo := float(dados.velocidade) * (1.25 if _enfurecido or aliado else 1.0)
 	deslocar(d.normalized() * ritmo, delta)
-	corpo.mover(ritmo)
+	_mexer(ritmo)
 
 
 # --- Ataque ----------------------------------------------------------------------
@@ -258,9 +291,11 @@ func _saltar(progresso: float) -> void:
 
 
 func _golpear() -> void:
-	var dano := float(dados.dano) * float(_ataque.dano) * randf_range(0.9, 1.1)
+	var dano := float(dados.dano) * float(_ataque.dano) * _forca * randf_range(0.9, 1.1)
 	if aliado:
 		dano *= 0.6 + int(Jogo.atributos.espirito) * 0.035
+	else:
+		dano *= Opcoes.DANO_INIMIGO[Opcoes.dificuldade]
 	match _ataque.tipo:
 		"projetil":
 			if is_instance_valid(_alvo):

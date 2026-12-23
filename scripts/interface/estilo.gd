@@ -119,5 +119,15 @@ static func tecla(letra: String) -> PanelContainer:
 	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var l := texto(letra, 18, OURO, FORTE)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.name = "Letra"
 	p.add_child(l)
+	return p
+
+
+## Tecla de uma ação: acompanha a troca de controles.
+static func tecla_de(acao: String) -> PanelContainer:
+	var p := tecla(Opcoes.nome_da_tecla(acao))
+	var trocar := func() -> void: (p.get_node("Letra") as Label).text = Opcoes.nome_da_tecla(acao)
+	Opcoes.teclas_mudaram.connect(trocar)
+	p.tree_exiting.connect(func() -> void: Opcoes.teclas_mudaram.disconnect(trocar))
 	return p

@@ -5,7 +5,7 @@ extends Combatente
 signal recursos_mudaram
 signal alvo_mudou(alvo: Combatente)
 
-enum Estado { LIVRE, ATACANDO, ESQUIVANDO, BEBENDO }
+enum Estado { LIVRE, ATACANDO, ESQUIVANDO, BEBENDO, PRENDENDO }
 
 const DADOS_CORPO := {
 	"corpo": "humano", "base": "man", "tecido": "kaion", "parado": "Idle", "correr": "Jog_Fwd", "cabelo": Color("2a2024"),
@@ -31,6 +31,13 @@ const ALCANCE := 2.1
 const ALCANCE_TRAVA := 18.0
 const RETORNO_ALMA := 18.0
 const SENSIBILIDADE := 0.0026
+const FOLEGO_NADO := 5.0 ## por segundo; nadar rápido gasta o dobro
+const DANO_AFOGAR := 0.07 ## da vida, por segundo sem fôlego na água
+const TROTE := 11.0
+const GALOPE := 17.0
+const MONTARIA := {"corpo": "fera", "fera": "cervo", "escala": 1.12, "cores": {"Material": Color("6b4630"), "Material.003": Color("a37a55"),
+	"Material.001": Color("e2cfb0"), "Material.010": Color("40291c"), "Material.011": Color("1a1310")}}
+const ALTURA_SELA := 0.97
 
 var folego := 100.0
 var mana := 50.0
@@ -52,11 +59,17 @@ var _inclinacao := -0.28
 var _tremor := 0.0
 var _suporte: SpringArm3D
 var _camera: Camera3D
+var _cervo: Corpo
+var _afogando := 0.0
+var _ritmo := 0.0
+var montado := false
+var _guardada := false ## mãos livres para nadar e montar
 
 
 func _ready() -> void:
 	nome = "Kaion"
 	aliado = true
+	nada = true
 	preparar_colisao(1.0)
 	corpo = Corpo.criar(DADOS_CORPO)
 	add_child(corpo)
@@ -65,10 +78,12 @@ func _ready() -> void:
 	Jogo.status_mudou.connect(_ao_mudar_status)
 	Jogo.subiu_de_nivel.connect(_ao_subir_de_nivel)
 	Jogo.almas_mudaram.connect(invocar_almas)
+	Opcoes.mudou.connect(func() -> void: _camera.fov = Opcoes.campo_visao)
 	restaurar()
 
 
 func restaurar() -> void:
+	desmontar()
 	morto = false
 	vida_maxima = Jogo.vida_maxima()
 	vida = vida_maxima
@@ -82,8 +97,8 @@ func restaurar() -> void:
 
 func atualizar_arma() -> void:
 	var humano := corpo as CorpoHumano
-	humano.definir_item("silver_dagger", not Jogo.tem_lamina)
-	humano.definir_item("black_longsword", Jogo.tem_lamina)
+	humano.definir_item("silver_dagger", not Jogo.tem_lamina and not _guardada)
+	humano.definir_item("black_longsword", Jogo.tem_lamina and not _guardada)
 
 
 func camera() -> Camera3D:
@@ -104,7 +119,19 @@ func _unhandled_input(evento: InputEvent) -> void:
 	if Jogo.bloqueado or morto:
 		return
 	if evento is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		_mover_camera((evento as InputEventMouseMotion).relative * SENSIBILIDADE)
+		_mover_camera((evento as InputEventMouseMotion).relative * SENSIBILIDADE * Opcoes.sensibilidade)
+	elif evento.is_action_pressed("travar"):
+		_alternar_trava()
+	elif evento.is_action_pressed("montar"):
+		_alternar_montaria()
+	elif evento.is_action_pressed("trocar_alma"):
+		Jogo.trocar_alma()
+	elif nadando:
+		return
+	elif montado:
+		# Atacar ou esquivar desce da montaria; o próximo toque já é o golpe.
+		if evento.is_action_pressed("atacar") or evento.is_action_pressed("ataque_pesado") or evento.is_action_pressed("esquivar"):
+			desmontar()
 	elif evento.is_action_pressed("atacar"):
 		_pedir_golpe()
 	elif evento.is_action_pressed("ataque_pesado"):
@@ -113,12 +140,8 @@ func _unhandled_input(evento: InputEvent) -> void:
 		_esquivar()
 	elif evento.is_action_pressed("habilidade"):
 		_usar_habilidade()
-	elif evento.is_action_pressed("trocar_alma"):
-		Jogo.trocar_alma()
 	elif evento.is_action_pressed("pocao"):
 		_beber()
-	elif evento.is_action_pressed("travar"):
-		_alternar_trava()
 
 
 func _physics_process(delta: float) -> void:
@@ -128,7 +151,19 @@ func _physics_process(delta: float) -> void:
 		return
 	_recuperar(delta)
 	_tempo_estado += delta
+	if _guardada != (nadando or montado):
+		_guardada = not _guardada
+		atualizar_arma()
 	var direcao := Vector3.ZERO if Jogo.bloqueado else _direcao_pedida()
+	if nadando:
+		_estado = Estado.LIVRE
+		_nadar(direcao, delta)
+		return
+	_afogando = 0.0
+	corpo.rotation.x = lerp_angle(corpo.rotation.x, 0.0, 12.0 * delta)
+	if montado:
+		_cavalgar(direcao, delta)
+		return
 	match _estado:
 		Estado.LIVRE: _andar(direcao, delta)
 		Estado.ATACANDO: _processar_golpe(direcao, delta)
@@ -137,6 +172,7 @@ func _physics_process(delta: float) -> void:
 			deslocar(direcao * 1.8, delta)
 			if _tempo_estado > 0.7:
 				_estado = Estado.LIVRE
+		Estado.PRENDENDO: deslocar(Vector3.ZERO, delta)
 
 
 func _direcao_pedida() -> Vector3:
@@ -152,6 +188,107 @@ func _andar(direcao: Vector3, delta: float) -> void:
 	virar_para(direcao, 14.0 * delta)
 	deslocar(direcao * velocidade, delta)
 	corpo.mover(direcao.length() * velocidade)
+
+
+# --- Água e montaria ------------------------------------------------------------
+
+func _nadar(direcao: Vector3, delta: float) -> void:
+	var rapido := Input.is_action_pressed("correr") and direcao.length() > 0.5 and folego > 1.0
+	var velocidade := Jogo.velocidade() * (1.45 if rapido else 1.0)
+	if montado:
+		velocidade = TROTE * 0.8
+	else:
+		_gastar_folego(FOLEGO_NADO * (2.0 if rapido else 1.0) * (1.0 if direcao.length() > 0.3 else 0.4) * delta)
+	virar_para(direcao, 6.0 * delta)
+	deslocar(direcao * velocidade, delta)
+	var andando := direcao.length() * velocidade
+	if montado:
+		_cervo.mover(andando * 0.7)
+		(corpo as CorpoHumano).cavalgar(andando * 0.5)
+		return
+	(corpo as CorpoHumano).nadar(andando * RITMO_NADO)
+	corpo.rotation.x = lerp_angle(corpo.rotation.x, 1.25 if andando > 0.4 else 0.12, 6.0 * delta)
+	if folego > 0.0:
+		_afogando = 0.0
+		return
+	# Sem fôlego, a água começa a vencer.
+	_afogando += delta
+	if _afogando > 1.0:
+		_afogando = 0.0
+		vida = maxf(vida - vida_maxima * DANO_AFOGAR, 0.0)
+		Efeitos.numero(centro() + Vector3.UP, "Sem fôlego", Color("9fd0ff"), 1.0)
+		vida_mudou.emit()
+		if vida <= 0.0:
+			morto = true
+			_ao_morrer()
+			morreu.emit(self)
+
+
+func _alternar_montaria() -> void:
+	if montado:
+		desmontar()
+		return
+	if not Jogo.tem_montaria():
+		Jogo.aviso.emit("Sem montaria", "Fale com Tomé no Refúgio")
+		return
+	if _estado != Estado.LIVRE or nadando:
+		return
+	if rivais().any(func(r: Combatente) -> bool: return r is Criatura and (r as Criatura).em_luta and distancia_ate(r) < 12.0):
+		Jogo.aviso.emit("Agora não", "O cervo não se aproxima com inimigos por perto")
+		return
+	montado = true
+	_ritmo = 0.0
+	alvo = null
+	alvo_mudou.emit(null)
+	_cervo = Corpo.criar(MONTARIA)
+	add_child(_cervo)
+	_cervo.rotation.y = corpo.rotation.y
+	corpo.position.y = ALTURA_SELA
+	Efeitos.faisca(centro(), Color("ffe3b0"), 24)
+	Audio.tocar("esquiva")
+
+
+func desmontar() -> void:
+	if not montado:
+		return
+	montado = false
+	if is_instance_valid(_cervo):
+		_cervo.queue_free()
+	corpo.position = Vector3.ZERO
+	corpo.rotation.x = 0.0
+
+
+## O cervo ganha velocidade aos poucos e faz curvas largas.
+func _cavalgar(direcao: Vector3, delta: float) -> void:
+	var galope := Input.is_action_pressed("correr") and folego > 1.0
+	var meta := direcao.length() * (GALOPE if galope else TROTE)
+	if galope and direcao.length() > 0.5:
+		_gastar_folego(6.0 * delta)
+	_ritmo = move_toward(_ritmo, meta, (14.0 if meta > _ritmo else 26.0) * delta)
+	virar_para(direcao, 5.0 * delta)
+	var antes := global_position
+	deslocar(frente() * _ritmo, delta)
+	# Bateu em árvore ou muro: perde o embalo em vez de patinar.
+	var andou := Vector2(global_position.x - antes.x, global_position.z - antes.z).length() / maxf(delta, 0.001)
+	if andou < _ritmo * 0.4:
+		_ritmo = maxf(andou, 2.0) if meta > 0.0 else andou
+	_cervo.mover(_ritmo)
+	(corpo as CorpoHumano).cavalgar(_ritmo)
+
+
+## Mantém o cervo embaixo de quem monta.
+func virar_para(direcao: Vector3, peso: float) -> void:
+	super(direcao, peso)
+	if montado and is_instance_valid(_cervo):
+		_cervo.rotation.y = corpo.rotation.y
+
+
+## Segura Kaion no lugar enquanto ele puxa uma alma.
+func prender(ligado: bool) -> void:
+	_estado = Estado.PRENDENDO if ligado else Estado.LIVRE
+	_tempo_estado = 0.0
+	if ligado:
+		(corpo as CorpoHumano).gesto("Spell_Simple_Shoot", 0.7, 0.9)
 
 
 # --- Golpes ------------------------------------------------------------------
@@ -304,6 +441,7 @@ func receber_dano(valor: float, origem: Vector3, critico := false, forca_empurra
 		return false
 	if not super(valor, origem, critico, forca_empurrao):
 		return false
+	desmontar()
 	_invulneravel = 0.35
 	tremer(0.3)
 	Audio.tocar("dor")
@@ -365,7 +503,7 @@ func _recuperar(delta: float) -> void:
 	_invulneravel = maxf(_invulneravel - delta, 0.0)
 	_janela_combo = maxf(_janela_combo - delta, 0.0)
 	_sem_folego = maxf(_sem_folego - delta, 0.0)
-	if _sem_folego <= 0.0:
+	if _sem_folego <= 0.0 and not nadando:
 		folego = minf(folego + 38.0 * delta, Jogo.folego_maximo())
 	mana = minf(mana + 1.6 * delta, Jogo.mana_maxima())
 	recursos_mudaram.emit()
@@ -403,20 +541,20 @@ func _criar_camera() -> void:
 	_suporte.shape = esfera
 	add_child(_suporte)
 	_camera = Camera3D.new()
-	_camera.fov = 68.0
-	_camera.far = 420.0
+	_camera.fov = Opcoes.campo_visao
+	_camera.far = Mundo.VISTA_LONGE
 	_suporte.add_child(_camera)
 
 
 func _mover_camera(quanto: Vector2) -> void:
 	_guinada -= quanto.x
-	_inclinacao = clampf(_inclinacao - quanto.y, -1.25, 0.45)
+	_inclinacao = clampf(_inclinacao - quanto.y * (-1.0 if Opcoes.inverter_y else 1.0), -1.25, 0.45)
 
 
 func _atualizar_camera(delta: float) -> void:
 	if not Jogo.bloqueado:
 		var olhar := Input.get_vector("olhar_esquerda", "olhar_direita", "olhar_cima", "olhar_baixo")
-		_mover_camera(olhar * 3.0 * delta)
+		_mover_camera(olhar * 3.0 * delta * Opcoes.sensibilidade)
 	if alvo:
 		if alvo.morto or distancia_ate(alvo) > ALCANCE_TRAVA * 1.3:
 			alvo = null
@@ -425,9 +563,14 @@ func _atualizar_camera(delta: float) -> void:
 			var d := alvo.global_position - global_position
 			_guinada = lerp_angle(_guinada, atan2(-d.x, -d.z), 6.0 * delta)
 			_inclinacao = lerpf(_inclinacao, -0.32, 3.0 * delta)
-	var foco := global_position + Vector3.UP * 1.65
+	var foco := global_position + Vector3.UP * (2.35 if montado else 1.65)
+	if nadando:
+		foco.y = maxf(foco.y, Terreno.NIVEL_AGUA + 0.9)
+	_suporte.spring_length = lerpf(_suporte.spring_length, 7.6 if montado else 5.6, 3.0 * delta)
 	_suporte.global_position = _suporte.global_position.lerp(foco, minf(18.0 * delta, 1.0))
 	_suporte.global_rotation = Vector3(_inclinacao, _guinada, 0)
+	# Encurralado na parede, a câmera entraria na cabeça dele.
+	corpo.visible = _suporte.get_hit_length() > 1.0
 	_tremor = maxf(_tremor - 1.1 * delta, 0.0)
 	_camera.h_offset = randf_range(-1, 1) * _tremor * 0.4
 	_camera.v_offset = randf_range(-1, 1) * _tremor * 0.4

@@ -26,6 +26,8 @@ void vertex() {
 	mundo = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	normal_mundo = NORMAL;
 	cova = UV2.x;
+	TANGENT = normalize(cross(NORMAL, vec3(0.0, 0.0, 1.0)) + 1e-5);
+	BINORMAL = normalize(cross(NORMAL, TANGENT));
 }
 void fragment() {
 	vec2 uv = mundo.xz;
@@ -74,7 +76,7 @@ void fragment() {
 	float encosta = smoothstep(0.86, 0.66, normal_mundo.y + (medio - 0.5) * 0.16);
 	vec3 rocha = sem_verde(lado(rocha_c, mundo, peso, 0.11), vec3(1.12, 1.0, 0.92), 0.7);
 	cor = mix(cor, rocha * mix(1.0, 0.5, g), encosta);
-	float neve = smoothstep(24.0, 33.0, mundo.y + medio * 9.0) * smoothstep(0.55, 0.8, normal_mundo.y);
+	float neve = smoothstep(100.0, 135.0, mundo.y + medio * 20.0) * smoothstep(0.55, 0.8, normal_mundo.y);
 	cor = mix(cor, vec3(0.86, 0.88, 0.94), neve);
 
 	float p = smoothstep(0.42, 0.58, COLOR.a + (medio - 0.5) * 0.5);

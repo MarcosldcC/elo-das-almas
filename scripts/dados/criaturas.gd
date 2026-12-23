@@ -2,6 +2,7 @@ class_name Criaturas
 ## Ficha de cada criatura. Ajuste o equilíbrio do jogo aqui.
 ##
 ## Ataques: tipo corpo (na frente), area (em volta), salto (cai no alvo) ou projetil.
+## nada = atravessa água funda; quem não tem isso para na margem. fogo = a chuva machuca.
 ## prep = segundos de aviso antes do golpe; rec = pausa depois; dano = multiplicador.
 
 const _VESTE := ["Ranger_Arms", "Ranger_Bracers", "Ranger_Body", "Ranger_Belt_1", "Ranger_Feet", "Ranger_Legs"]
@@ -10,7 +11,7 @@ const _VESTE_NOBRE := _VESTE + ["Ranger_Pauldron", "Ranger_Belt_2"]
 
 const DADOS := {
 	"lobo": {
-		"nome": "Lobo das Cinzas", "familia": "Fera do bosque", "nivel": 3, "vida": 42, "dano": 8, "velocidade": 4.2, "alcance": 2.0,
+		"nada": true, "nome": "Lobo das Cinzas", "familia": "Fera do bosque", "nivel": 3, "vida": 42, "dano": 8, "velocidade": 4.2, "alcance": 2.0,
 		"corpo": "fera", "fera": "lobo", "escala": 1.0, "habilidade": "investida",
 		"cores": {"Main": Color("3c3633"), "Main_Light": Color("7d726a"), "Nose": Color("1a1616"), "Eyes_Black": Color("ffb03a")},
 		"ataques": [{"tipo": "corpo", "prep": 0.55, "rec": 0.9, "dano": 1.0}],
@@ -25,7 +26,7 @@ const DADOS := {
 		],
 	},
 	"cervo": {
-		"nome": "Cernavo", "titulo": "O Cervo Afogado", "familia": "Guardião do lago", "nivel": 6, "vida": 850, "dano": 20,
+		"nada": true, "nome": "Cernavo", "titulo": "O Cervo Afogado", "familia": "Guardião do lago", "nivel": 6, "vida": 850, "dano": 20,
 		"velocidade": 4.6, "alcance": 3.6, "corpo": "fera", "fera": "cervo", "escala": 1.35, "habilidade": "viscoso", "chefe": true,
 		"cores": {"Material": Color("33424f"), "Material.003": Color("6c8396"), "Material.001": Color("d8e6f0"), "Material.010": Color("26323c"), "Material.011": Color("141a20")},
 		"reforco": "lobo",
@@ -45,7 +46,7 @@ const DADOS := {
 		],
 	},
 	"ladrao": {
-		"nome": "Ladrão de Covas", "familia": "Morto sem descanso", "nivel": 7, "vida": 130, "dano": 16, "velocidade": 4.9, "alcance": 2.0,
+		"nada": true, "nome": "Ladrão de Covas", "familia": "Morto sem descanso", "nivel": 7, "vida": 130, "dano": 16, "velocidade": 4.9, "alcance": 2.0,
 		"corpo": "humano", "base": "wight_man", "tecido": "ladrao", "roupas": {"man_ranger": _VESTE_CAPUZ}, "escala": 1.0,
 		"habilidade": "investida", "mao_r": ["silver_dagger"], "parado": "Sword_Idle", "morte": "Death01",
 		"ataques": [
@@ -71,7 +72,7 @@ const DADOS := {
 		],
 	},
 	"golem": {
-		"nome": "Casco de Basalto", "familia": "Filho da caldeira", "nivel": 11, "vida": 380, "dano": 24, "velocidade": 2.4, "alcance": 2.8,
+		"fogo": true, "nome": "Casco de Basalto", "familia": "Filho da caldeira", "nivel": 11, "vida": 380, "dano": 24, "velocidade": 2.4, "alcance": 2.8,
 		"corpo": "golem", "escala": 1.0, "cor": Color("ff6a2b"), "habilidade": "terremoto",
 		"ataques": [
 			{"tipo": "corpo", "prep": 0.8, "rec": 1.0, "dano": 1.0},
@@ -79,7 +80,7 @@ const DADOS := {
 		],
 	},
 	"vorgath": {
-		"nome": "Vorgath", "titulo": "Coração da Caldeira", "familia": "Guardião do fogo", "nivel": 13, "vida": 3100, "dano": 37,
+		"fogo": true, "nome": "Vorgath", "titulo": "Coração da Caldeira", "familia": "Guardião do fogo", "nivel": 13, "vida": 3100, "dano": 37,
 		"velocidade": 2.8, "alcance": 4.8, "corpo": "golem", "escala": 2.2, "cor": Color("ff4a1c"), "habilidade": "terremoto", "chefe": true,
 		"reforco": "golem",
 		"ataques": [
@@ -90,7 +91,7 @@ const DADOS := {
 		],
 	},
 	"aldric": {
-		"nome": "Aldric", "titulo": "O Usurpador", "familia": "Traidor", "nivel": 18, "vida": 5600, "dano": 44, "velocidade": 5.0, "alcance": 3.2,
+		"nada": true, "nome": "Aldric", "titulo": "O Usurpador", "familia": "Traidor", "nivel": 18, "vida": 5600, "dano": 44, "velocidade": 5.0, "alcance": 3.2,
 		"corpo": "humano", "base": "man", "tecido": "aldric", "cabelo": Color("8a6a3c"), "metal": Color("e0a93f"),
 		"roupas": {"man_ranger": _VESTE_NOBRE, "man_hair": ["Hair_Man_Long", "Beard_Short"], "man_headgear": ["Crown_Tines"]},
 		"mao_r": ["broad_greatsword"], "parado": "Sword_Idle", "escala": 1.22, "morte": "Death01", "habilidade": "terremoto",

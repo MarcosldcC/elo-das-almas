@@ -10,5 +10,12 @@ RPG de ação 3D, Godot 4.8, GDScript tipado. Nomes de código em português.
 - Texturas com "normal" no nome de arquivo colorido não podem ser importadas como mapa de normais.
 - Sem verde na arte: preferência do dono do projeto.
 - Nomes, enredo e visual são próprios. Não usar nomes ou personagens de O Rei Caído (@dorben.ia).
+- O reino é carregado em pedaços de 96 m por distância (`scripts/mundo/pedacos.gd`), nunca por giro de câmera: carregar ao virar causaria trancos.
+- `Terreno`, `Plantas` (contas) e `Pedacos._calcular` rodam em outras threads: só ler dados prontos, nada de nós ou sorteio global.
+- Mudou `Regioes` ou `Terreno`: refazer `mapa.webp` com `ferramentas/desenhar_mapa.gd`.
+- As cinco primeiras `FOGUEIRAS` e a ordem de `Lugares.escolher()` estão na gravação dos jogadores: não reordenar.
+- Imagens novas do código ficam em `sombreadores/imagens/`: mexer em `modelos`, `texturas`, `sons` ou `fontes` faz todos baixarem 111 MB de arte de novo.
+- Teleportar alguém exige `await mundo.aguardar(ponto)` antes, com a tela escura.
+- Quem nada tem `nada` em `criaturas.gd`; sem isso, para na margem.
 - Autoload `Recursos` vem primeiro: ele junta `arte.pck` antes dos outros scripts. Não mudar a ordem.
 - Lançar versão: subir `config/version`, atualizar `NOVIDADES.md` e enviar para `main`.
