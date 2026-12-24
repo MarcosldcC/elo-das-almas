@@ -13,6 +13,10 @@ static func acrescentar(livro: AnimationLibrary, esqueleto: Skeleton3D, raiz: No
 	livro.add_animation("Nadar", _criar(esqueleto, raiz, 1.1, _nadar))
 	livro.add_animation("Boiar", _criar(esqueleto, raiz, 2.0, _boiar))
 	livro.add_animation("Cavalgar", _criar(esqueleto, raiz, 0.6, _cavalgar))
+	var tiro := _criar(esqueleto, raiz, 0.7, _atirar)
+	tiro.loop_mode = Animation.LOOP_NONE
+	livro.add_animation("Atirar", tiro)
+	livro.add_animation("Dormir", _criar(esqueleto, raiz, 4.0, _dormir))
 
 
 ## "pose" recebe a fração do ciclo e devolve osso -> giro no espaço do corpo.
@@ -93,4 +97,36 @@ static func _cavalgar(t: float) -> Dictionary:
 		g["calf_" + lado] = _z(s * 14.0) * _x(14.0)
 		g["foot_" + lado] = _z(s * 6.0) * _x(-6.0)
 	g["spine_01"] = _x(5.0 + 2.0 * trote)
+	return g
+
+
+## Arco na esquerda, corda na direita: puxa até 0,6 e solta.
+static func _atirar(t: float) -> Dictionary:
+	var g := {}
+	var puxa := smoothstep(0.0, 0.5, t) if t < 0.6 else 1.0 - smoothstep(0.6, 0.72, t)
+	var vira := Quaternion(Vector3.UP, deg_to_rad(-38.0))
+	for osso: String in ["spine_01", "spine_02", "spine_03"]:
+		g[osso] = Quaternion(Vector3.UP, deg_to_rad(-38.0))
+	# Braço esquerdo esticado para a frente.
+	g["upperarm_l"] = Quaternion(Vector3.UP, deg_to_rad(-86.0))
+	g["lowerarm_l"] = Quaternion(Vector3.UP, deg_to_rad(-88.0))
+	g["hand_l"] = Quaternion(Vector3.UP, deg_to_rad(-88.0))
+	# Direito dobrado, cotovelo para trás conforme puxa.
+	g["upperarm_r"] = Quaternion(Vector3.UP, deg_to_rad(lerpf(78.0, 8.0, puxa))) * vira.slerp(Quaternion.IDENTITY, 0.6)
+	g["lowerarm_r"] = Quaternion(Vector3.UP, deg_to_rad(lerpf(96.0, 158.0, puxa)))
+	g["neck_01"] = Quaternion.IDENTITY
+	g["thigh_l"] = _x(-14.0)
+	g["calf_l"] = _x(8.0)
+	g["thigh_r"] = _x(16.0)
+	g["calf_r"] = _x(22.0)
+	return g
+
+
+static func _dormir(t: float) -> Dictionary:
+	var g := {}
+	var ar := sin(TAU * t) * 2.0
+	for lado: String in LADOS:
+		var s: float = LADOS[lado]
+		g["upperarm_" + lado] = _x(-14.0 + ar) * _braco(s, 14.0)
+		g["lowerarm_" + lado] = _x(-62.0 + ar) * _braco(s, -30.0)
 	return g

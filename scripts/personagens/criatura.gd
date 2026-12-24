@@ -6,15 +6,19 @@ signal enfureceu(quem: Criatura)
 
 enum Estado { OCIOSO, PERSEGUINDO, PREPARANDO, RECUPERANDO }
 
+const ABERTURA_SOPRO := 0.62 ## metade do cone, em radianos
 const VISAO := 13.0
 const VISAO_CHEFE := 17.0
 const LIMITE_CASA := 32.0
+const LIMITE_CASA_CHEFE := 75.0 ## investidas longas levam chefes para fora da arena
 const DISTANCIA_SEGUIR := 3.5
 const DISTANCIA_TELEPORTE := 24.0
 const VISAO_ALIADO := 11.0
+const COR_DO_TIRO := {"nevasca": Color("8fdcff"), "veneno": Color("c86aff"), "sopro": Color("ff7a2a"), "mare": Color("5ab8ff"), "raio": Color("fff09a"), "cura": Color("e07ad0"), "orbes": Color("b08aff")}
 const COR_AVISO := Color(1.0, 0.25, 0.15, 0.3)
 
 var tipo := ""
+var forma := 0 ## 0 comum, 1 desperta, 2 ascensa (só almas)
 var dados := {}
 var chefe := false
 var casa := Vector3.ZERO
@@ -27,6 +31,8 @@ var _ataque := {}
 var _ponto_ataque := Vector3.ZERO
 var _origem_salto := Vector3.ZERO
 var _aviso: Node3D
+var _marcas: Array[Vector3] = []
+var _direcao_ataque := Vector3.BACK
 var _enfurecido := false
 var _passeio := Vector3.ZERO
 var _tempo_passeio := 0.0
@@ -36,8 +42,9 @@ var _molhado := 0.0
 
 
 ## nivel_pedido 0 usa o nível da ficha.
-static func nova(tipo_criatura: String, eh_aliado := false, nivel_pedido := 0) -> Criatura:
+static func nova(tipo_criatura: String, eh_aliado := false, nivel_pedido := 0, forma_dela := 0) -> Criatura:
 	var criatura := Criatura.new()
+	criatura.forma = forma_dela
 	criatura.nivel = nivel_pedido
 	criatura.tipo = tipo_criatura
 	criatura.dados = Criaturas.DADOS[tipo_criatura]
@@ -49,6 +56,7 @@ func _ready() -> void:
 	nome = dados.nome
 	nivel = nivel if nivel > 0 else int(dados.nivel)
 	nada = dados.get("nada", false)
+	voa = dados.get("voa", false)
 	chefe = dados.get("chefe", false) and not aliado
 	var escala: float = dados.escala
 	var diferenca := nivel - int(dados.nivel)
@@ -58,12 +66,14 @@ func _ready() -> void:
 		vida_maxima *= Opcoes.VIDA_INIMIGO[Opcoes.dificuldade]
 	if aliado:
 		# Chefes viram companheiros de tamanho e vida razoáveis.
-		vida_maxima = minf(vida_maxima, 260.0) + int(Jogo.atributos.espirito) * 6.0
-		escala = minf(escala * (0.72 if dados.get("chefe", false) else 0.95), 1.15)
+		vida_maxima = (80.0 + nivel * 22.0 + int(Jogo.atributos.espirito) * 6.0) * (1.35 if dados.get("chefe", false) else 1.0) * (1.0 + forma * 0.35) * (1.25 if Jogo.tem("laco_forte") else 1.0)
+		escala = minf(escala * (0.72 if dados.get("chefe", false) else 0.95), 1.15) * (1.0 + forma * 0.14)
 	vida = vida_maxima
 	preparar_colisao(escala)
 	corpo = Corpo.criar(dados)
 	corpo.scale = Vector3.ONE * escala
+	if voa:
+		corpo.position.y = 0.5 * escala
 	add_child(corpo)
 	corpo.rotation.y = randf() * TAU
 	if aliado:
@@ -104,7 +114,7 @@ func _physics_process(delta: float) -> void:
 
 ## Altura em que o nome aparece, logo acima da cabeça.
 func altura_placa() -> float:
-	var base: float = {"fera": {"lobo": 1.45, "aranha": 1.15, "cervo": 2.9}.get(dados.get("fera", ""), 1.6), "golem": 3.0}.get(dados.corpo, 2.1)
+	var base: float = {"fera": {"lobo": 1.45, "aranha": 1.15, "cervo": 2.9, "dragao": 2.6}.get(dados.get("fera", ""), 1.6), "golem": 3.0}.get(dados.corpo, 2.1)
 	return base * corpo.scale.x + 0.15
 
 
@@ -125,7 +135,7 @@ func _escolher_alvo() -> void:
 		return
 	var visao := VISAO_ALIADO if aliado else (VISAO_CHEFE if chefe else VISAO)
 	if em_luta:
-		visao *= 1.8
+		visao *= 2.6 if chefe else 1.8
 	elif not aliado:
 		visao *= Jogo.mundo.clima.visibilidade()
 	var melhor: Combatente
@@ -135,10 +145,10 @@ func _escolher_alvo() -> void:
 			continue
 		# Inimigos preferem o jogador às almas.
 		var distancia := distancia_ate(rival) * (0.7 if rival is Jogador else 1.0)
-		if distancia < menor:
+		if distancia < menor and (em_luta or aliado or Jogo.mundo.masmorra == null or _enxerga(rival)):
 			menor = distancia
 			melhor = rival
-	if not aliado and global_position.distance_to(casa) > LIMITE_CASA:
+	if not aliado and Jogo.mundo.masmorra == null and global_position.distance_to(casa) > (LIMITE_CASA_CHEFE if chefe else LIMITE_CASA):
 		melhor = null
 	_alvo = melhor
 	if melhor:
@@ -147,6 +157,11 @@ func _escolher_alvo() -> void:
 			_mudar(Estado.PERSEGUINDO)
 	elif _estado == Estado.PERSEGUINDO:
 		_desistir()
+
+
+## Em dungeon, parede esconde.
+func _enxerga(rival: Combatente) -> bool:
+	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(centro(), rival.centro(), 1)).is_empty()
 
 
 ## Almas não provocam chefes nem inimigos parados: só entram em lutas já abertas.
@@ -242,9 +257,12 @@ func _ataque_possivel(distancia: float) -> Dictionary:
 			"area": alcance = float(ataque.raio) * 0.6
 			"salto": alcance = 8.0
 			"projetil": alcance = 13.0
+			"linha": alcance = float(ataque.longe) * 0.75
+			"chuva": alcance = 14.0
+			"sopro": alcance = float(ataque.longe) * 0.7
 		var minimo := 2.5 if ataque.tipo == "salto" else 0.0
 		# À distância, saltos e projéteis são sorteados aos poucos para não virarem spam.
-		if ataque.tipo in ["salto", "projetil"] and dados.ataques.size() > 1 and randf() > 0.02:
+		if ataque.tipo in ["salto", "projetil", "linha", "chuva", "sopro"] and dados.ataques.size() > 1 and distancia > float(dados.alcance) - 0.5 and randf() > (0.035 if chefe else 0.02):
 			continue
 		if distancia <= alcance and distancia >= minimo:
 			opcoes.append(ataque)
@@ -258,12 +276,26 @@ func _iniciar_ataque(ataque: Dictionary) -> void:
 	_origem_salto = global_position
 	corpo.mover(0.0)
 	corpo.atacar(ataque.get("anim", ""), ataque.prep, ataque.rec)
+	_marcas.clear()
+	_direcao_ataque = frente()
+	if ataque.tipo in ["linha", "sopro"]:
+		virar_para(_alvo.global_position - global_position, 1.0)
+		_direcao_ataque = frente()
+	if ataque.tipo == "chuva":
+		for i in int(ataque.quantos):
+			var longe := 0.0 if i == 0 else randf_range(2.0, 7.5)
+			_marcas.append(_ponto_ataque + Vector3(1, 0, 0).rotated(Vector3.UP, randf() * TAU) * longe)
 	if aliado:
 		return
 	corpo.piscar(COR_AVISO, float(ataque.prep))
 	match ataque.tipo:
 		"area": _aviso = Efeitos.aviso_circular(global_position, ataque.raio, ataque.prep)
 		"salto": _aviso = Efeitos.aviso_circular(_ponto_ataque, ataque.raio, ataque.prep)
+		"linha": _aviso = Efeitos.aviso_faixa(global_position, _direcao_ataque, ataque.longe, float(ataque.raio) * 2.0, ataque.prep)
+		"sopro": _aviso = Efeitos.aviso_leque(global_position, _direcao_ataque, ataque.longe, ABERTURA_SOPRO, ataque.prep)
+		"chuva":
+			for marca in _marcas:
+				Efeitos.aviso_circular(marca, ataque.raio, ataque.prep)
 
 
 func _preparar(delta: float) -> void:
@@ -271,7 +303,7 @@ func _preparar(delta: float) -> void:
 	if _ataque.tipo == "salto":
 		_saltar(progresso)
 	else:
-		if progresso < 0.6 and is_instance_valid(_alvo):
+		if progresso < 0.6 and is_instance_valid(_alvo) and not _ataque.tipo in ["linha", "sopro"]:
 			virar_para(_alvo.global_position - global_position, 6.0 * delta)
 		deslocar(Vector3.ZERO, delta)
 	if progresso >= 1.0:
@@ -285,7 +317,7 @@ func _saltar(progresso: float) -> void:
 	if voo <= 0.0:
 		return
 	var ponto := _origem_salto.lerp(_ponto_ataque, voo)
-	ponto.y = Jogo.mundo.altura(Vector2(ponto.x, ponto.z)) + sin(voo * PI) * 2.6
+	ponto.y = maxf(Jogo.mundo.altura(Vector2(ponto.x, ponto.z)), 0.0 if Jogo.mundo.masmorra == null else -INF) + sin(voo * PI) * 2.6
 	global_position = ponto
 	velocity = Vector3.ZERO
 
@@ -293,13 +325,40 @@ func _saltar(progresso: float) -> void:
 func _golpear() -> void:
 	var dano := float(dados.dano) * float(_ataque.dano) * _forca * randf_range(0.9, 1.1)
 	if aliado:
-		dano *= 0.6 + int(Jogo.atributos.espirito) * 0.035
+		dano = (5.0 + nivel * 2.6) * float(_ataque.dano) * (0.8 + int(Jogo.atributos.espirito) * 0.012) * (1.0 + forma * 0.3) * (1.0 + Jogo.bonus("alma") * 0.01) * (1.25 if Jogo.tem("comunhao") else 1.0)
 	else:
 		dano *= Opcoes.DANO_INIMIGO[Opcoes.dificuldade]
 	match _ataque.tipo:
 		"projetil":
 			if is_instance_valid(_alvo):
-				Projetil.lancar(self, _alvo, dano, Corpo.COR_ESPECTRAL if aliado else Color("ff7a4d"))
+				var quantos := int(_ataque.get("quantos", 1))
+				for i in quantos:
+					Projetil.lancar(self, _alvo, dano, Corpo.COR_ESPECTRAL if aliado else COR_DO_TIRO.get(dados.habilidade, Color("ff7a4d")), (i - (quantos - 1) * 0.5) * 0.3)
+		"linha":
+			var de := global_position
+			var ate := _onde_para(de, _direcao_ataque * float(_ataque.longe))
+			Efeitos.rastro(de, ate, COR_DO_TIRO.get(dados.habilidade, Color("ffb27a")))
+			create_tween().tween_property(self, "global_position", ate, 0.14)
+			Audio.tocar("corte", -2.0)
+			for rival in rivais():
+				var perto := Geometry3D.get_closest_point_to_segment(rival.global_position, de, ate)
+				if perto.distance_to(rival.global_position) < float(_ataque.raio) + rival.raio:
+					rival.receber_dano(dano, de, false, 7.0)
+		"sopro":
+			Efeitos.sopro(centro(), _direcao_ataque, _ataque.longe, COR_DO_TIRO.get(dados.habilidade, Color("ff7a2a")))
+			Audio.tocar("magia", 0.0)
+			for rival in rivais():
+				var d := rival.global_position - global_position
+				d.y = 0.0
+				if d.length() < float(_ataque.longe) + rival.raio and _direcao_ataque.angle_to(d) < ABERTURA_SOPRO:
+					rival.receber_dano(dano, global_position)
+		"chuva":
+			Audio.tocar("terremoto", -4.0)
+			for marca in _marcas:
+				Efeitos.impacto(marca, _ataque.raio, COR_DO_TIRO.get(dados.habilidade, Color("ffb27a")))
+				for rival in rivais():
+					if Vector2(rival.global_position.x - marca.x, rival.global_position.z - marca.z).length() <= float(_ataque.raio) + rival.raio * 0.5:
+						rival.receber_dano(dano, marca, false, 5.0)
 		"corpo":
 			Efeitos.arco(centro(), corpo.rotation.y, float(dados.alcance), Color("ff9a8a") if not aliado else Corpo.COR_ESPECTRAL, chefe)
 			for rival in rivais():
@@ -315,6 +374,18 @@ func _golpear() -> void:
 				if distancia_ate(rival) + raio <= float(_ataque.raio):
 					rival.receber_dano(dano, global_position, false, 9.0)
 	_aviso = null
+
+
+## Até onde a investida vai sem entrar em parede nem cair no vazio.
+func _onde_para(de: Vector3, salto: Vector3) -> Vector3:
+	var consulta := PhysicsRayQueryParameters3D.create(de + Vector3.UP, de + Vector3.UP + salto, 1)
+	var batida := get_world_3d().direct_space_state.intersect_ray(consulta)
+	var ate: Vector3 = (batida.position as Vector3) - salto.normalized() * (raio + 0.3) - Vector3.UP if not batida.is_empty() else de + salto
+	var plano := Vector2(ate.x, ate.z)
+	if not Jogo.mundo.pisavel(plano, nada or voa):
+		return de + salto.normalized() * 0.5
+	ate.y = Jogo.mundo.altura(plano) + 0.1
+	return ate
 
 
 func _cancelar_ataque() -> void:

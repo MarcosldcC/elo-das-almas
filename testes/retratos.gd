@@ -1,11 +1,12 @@
 extends Node3D
 ## Gera os retratos da interface a partir dos próprios modelos.
-## Uso: godot res://testes/retratos.tscn (grava em texturas/ui/retratos)
+## Uso: godot res://testes/retratos.tscn 
+## Só faz os que faltam e grava em extras/retratos. Para refazer um, apague o arquivo dele.
 
 ## Enquadramento de quem não é humano: ponto olhado, posição da câmera.
 const ANGULOS := {
 	"lobo": [Vector3(0, 0.85, 0.75), Vector3(0.75, 1.05, 2.1)], "aranha": [Vector3(0, 0.35, 0.3), Vector3(0.7, 0.95, 2.1)],
-	"cervo": [Vector3(0, 3.0, 1.3), Vector3(2.0, 3.2, 4.6)], "golem": [Vector3(0, 2.1, 0), Vector3(0.9, 2.3, 3.4)], "vorgath": [Vector3(0, 4.9, 0), Vector3(-2.2, 4.4, 6.6)],
+	"cervo": [Vector3(0, 3.0, 1.3), Vector3(2.0, 3.2, 4.6), 1.35], "dragao": [Vector3(0, 1.75, 0.2), Vector3(2.2, 2.1, 4.6)], "golem": [Vector3(0, 2.1, 0), Vector3(0.9, 2.3, 3.4)], "vorgath": [Vector3(0, 4.9, 0), Vector3(-2.2, 4.4, 6.6)],
 }
 
 
@@ -16,6 +17,15 @@ func _ready() -> void:
 	for quem: String in Elenco.MORADORES:
 		fichas[quem] = Elenco.MORADORES[quem].corpo
 	fichas["guarda"] = Elenco.GUARDA
+	fichas["lia"] = Elenco.LIA.corpo
+	fichas["marta"] = Elenco.MARTA.corpo
+	fichas["morador"] = Elenco.PASSANTES[0][1]
+	fichas["moradora"] = Elenco.PASSANTES[1][1]
+	for reino: int in Reinos.FICHAS:
+		fichas["guia_%d" % reino] = Elenco.guia(reino)
+	for pronto: String in fichas.keys():
+		if Elenco.retrato(pronto) != null:
+			fichas.erase(pronto)
 	var estudio := SubViewport.new()
 	estudio.size = Vector2i(512, 512)
 	estudio.transparent_bg = true
@@ -44,9 +54,12 @@ func _ready() -> void:
 		var corpo := Corpo.criar(fichas[quem].merged({"parado": "Idle"}, true))
 		estudio.add_child(corpo)
 		await get_tree().create_timer(0.3).timeout
-		if ANGULOS.has(quem):
-			camera.position = ANGULOS[quem][1]
-			camera.look_at(ANGULOS[quem][0])
+		var ficha: Dictionary = fichas[quem]
+		var base: String = quem if ANGULOS.has(quem) else ficha.get("fera", "golem" if ficha.corpo == "golem" else "")
+		if ANGULOS.has(base):
+			var e := corpo.scale.x / float(ANGULOS[base][2] if ANGULOS[base].size() > 2 else 1.0)
+			camera.position = ANGULOS[base][1] * e
+			camera.look_at(ANGULOS[base][0] * e)
 		else:
 			var ossos: Skeleton3D = corpo.find_children("*", "Skeleton3D", true, false)[0]
 			var cabeca := 0
@@ -62,6 +75,6 @@ func _ready() -> void:
 		await RenderingServer.frame_post_draw
 		var imagem := estudio.get_texture().get_image()
 		imagem.resize(224, 224, Image.INTERPOLATE_LANCZOS)
-		imagem.save_png("res://texturas/ui/retratos/%s.png" % quem)
+		imagem.save_png("res://extras/retratos/%s.png" % quem)
 		corpo.free()
 	get_tree().quit()

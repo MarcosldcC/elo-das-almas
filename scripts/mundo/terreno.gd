@@ -19,13 +19,34 @@ const BACIAS := [
 static var _estradas := {}
 static var _rios := {}
 static var _lugares := {} ## casa -> [[centro, cota, raio]]
-static var _pronto := false
+static var _pronto := -1 ## reino já indexado
+static var _tipo := "umbraval"
+static var _base := 20.0
+static var _amplitude := 62.0
+static var _miudo := 7.0
+static var _agua := "agua" ## agua, gelo, lodo, lava, nuvem ou vazio
+static var _basalto := 0.0
 
 
 static func preparar() -> void:
-	if _pronto:
+	if _pronto == Regioes.reino:
 		return
-	_pronto = true
+	_pronto = Regioes.reino
+	_lugares = {}
+	_tipo = "umbraval"
+	_base = 20.0
+	_amplitude = 62.0
+	_miudo = 7.0
+	_agua = "agua"
+	_basalto = 0.0
+	if Regioes.reino > 0:
+		var f: Dictionary = Reinos.FICHAS[Regioes.reino]
+		_tipo = f.relevo.tipo
+		_base = f.relevo.base
+		_amplitude = f.relevo.amplitude
+		_miudo = f.relevo.miudo
+		_agua = f.agua.modo
+		_basalto = f.chao.get("basalto", 0.0)
 	Regioes.ruido()
 	_estradas = _indexar(Regioes.estradas(), 70.0)
 	_rios = _indexar(Regioes.RIOS, 130.0)
@@ -46,32 +67,47 @@ static func aplainar(centro: Vector2, raio: float) -> void:
 ## Altura do chão em qualquer ponto do plano XZ.
 static func altura(p: Vector2) -> float:
 	var r := Regioes._ruido
-	var h := 20.0 + Regioes._vulto.get_noise_2dv(p) * 62.0
+	var h := _base + Regioes._vulto.get_noise_2dv(p) * _amplitude
+	if _tipo == "dunas":
+		# Cristas compridas, todas viradas para o mesmo vento.
+		var crista := 1.0 - absf(r.get_noise_2d(p.x * 0.16 + p.y * 0.05, p.y * 0.42)) * 2.6
+		h += crista * crista * 11.0
+	elif _tipo == "platos":
+		var degrau := h / 13.0
+		h = (floorf(degrau) + smoothstep(0.62, 0.98, degrau - floorf(degrau))) * 13.0
 	if h < 6.0:
 		h = 6.0 - (6.0 - h) * 0.25
-	var miudo := r.get_noise_2dv(p) * 7.0 + r.get_noise_2dv(p * 3.3) * 1.5
-	miudo *= smoothstep(2.5, 24.0, distancia_da_estrada(p)) * 0.92 + 0.08
+	var estrada := distancia_da_estrada(p)
+	var miudo := r.get_noise_2dv(p) * _miudo + r.get_noise_2dv(p * 3.3) * 1.5
+	miudo *= smoothstep(2.5, 24.0, estrada) * 0.92 + 0.08
+	if _tipo == "platos" and estrada < 60.0:
+		# A estrada sobe os degraus em rampa.
+		h = lerpf(_base + Regioes._vulto.get_noise_2dv(p) * _amplitude, h, smoothstep(8.0, 60.0, estrada))
 	for i in Regioes.LISTA.size():
 		var regiao: Dictionary = Regioes.LISTA[i]
 		var d := p.distance_to(regiao.centro)
 		if d > 260.0:
 			continue
 		h = lerpf(float(regiao.cota), h, smoothstep(45.0, 260.0, d))
-		if d < 70.0 and i != 1:
+		if d < 70.0 and (i != 1 or Regioes.reino > 0):
 			miudo *= smoothstep(0.8, 1.6, Regioes.dentro(regiao, p)) * 0.93 + 0.07
 	h += miudo
 	if h < 2.8:
-		h = 2.8 - (2.8 - h) * 0.12 # água só onde há rio ou lago desenhado
-	if p.distance_to(Regioes.CALDEIRA) < 70.0:
+		h = maxf(2.8 - (2.8 - h) * 0.12, 1.3) # água só onde há rio ou lago desenhado
+	if Regioes.reino == 0 and p.distance_to(Regioes.CALDEIRA) < 70.0:
 		for bacia: Dictionary in BACIAS:
 			h -= float(bacia.fundo) * (1.0 - smoothstep(0.35, 1.1, na_bacia(bacia, p)))
 	var m := margem(p)
 	if m < 95.0:
 		var leito := maxf(m * 0.28, -5.0) if m < 0.0 else minf(m * 0.3, 2.4)
+		if _agua == "lodo":
+			leito = maxf(leito, -0.75) # dá para atravessar a pé
 		h = lerpf(leito, h, smoothstep(12.0, 95.0, m))
 	for lugar: Array in _lugares.get(Vector2i((p / CASA).floor()), []):
 		var d := p.distance_to(lugar[0])
 		h = lerpf(lugar[1], h, smoothstep(float(lugar[2]), float(lugar[2]) * 2.0, d))
+	if _tipo == "ilhas":
+		return _ilhas(p, h, estrada)
 	var fora := p.length() - Regioes.LIMITE_MEDIO + 300.0
 	if fora > 0.0:
 		fora = p.length() - Regioes.limite(p)
@@ -81,22 +117,41 @@ static func altura(p: Vector2) -> float:
 	return h + r.get_noise_2dv(p * 9.0) * 0.14
 
 
+## Reino dos Céus: só existe chão nas ilhas e nas passarelas de pedra entre elas.
+static func _ilhas(p: Vector2, h: float, estrada: float) -> float:
+	var r := Regioes._ruido
+	var dentro := 9.0 - estrada + r.get_noise_2dv(p * 1.2) * 5.0
+	for regiao: Dictionary in Regioes.LISTA:
+		dentro = maxf(dentro, 78.0 - p.distance_to(regiao.centro) + r.get_noise_2dv(p * 0.5) * 34.0)
+	for lugar: Array in _lugares.get(Vector2i((p / CASA).floor()), []):
+		dentro = maxf(dentro, float(lugar[2]) + 9.0 - p.distance_to(lugar[0]) + r.get_noise_2dv(p) * 7.0)
+	if p.length() < Regioes.LIMITE_MEDIO:
+		dentro = maxf(dentro, (r.get_noise_2dv(p * 0.17 + Vector2(700, 40)) - 0.1) * 160.0)
+	return h - smoothstep(4.0, -9.0, dentro) * 130.0 + r.get_noise_2dv(p * 9.0) * 0.14
+
+
+## Verdadeiro onde o Reino dos Céus não tem chão.
+static func no_vazio(altura_dos_pes: float) -> bool:
+	return _tipo == "ilhas" and altura_dos_pes < _base - 62.0
+
+
 ## Metros até a água mais próxima; negativo dentro dela.
 static func margem(p: Vector2) -> float:
 	var menor := _distancia(_rios, p, LONGE) - Regioes.LARGURA_RIO
 	for lago: Dictionary in Regioes.LAGOS:
 		var forma: Vector2 = lago.forma
 		var d: Vector2 = p - lago.centro
-		if absf(d.x) < forma.x * 2.0 and absf(d.y) < forma.y * 2.0:
+		var menor_lado := minf(forma.x, forma.y)
+		if d.length() < maxf(forma.x, forma.y) * (1.0 + 130.0 / menor_lado):
 			# Baías e pontas: nenhum lago é um círculo.
-			var torto := Regioes._ruido.get_noise_2dv(lago.centro + d * 0.45) * 0.55 if d.x < 0.0 or lago != Regioes.LAGOS[0] else 0.0
+			var torto := Regioes._ruido.get_noise_2dv(lago.centro + d * 0.45) * 0.55 if d.x < 0.0 or Regioes.reino > 0 or lago != Regioes.LAGOS[0] else 0.0
 			menor = minf(menor, ((d / forma).length() - 1.0 + torto) * minf(forma.x, forma.y))
 	return menor if menor > 160.0 else menor + Regioes._ruido.get_noise_2dv(p * 1.3) * 7.0
 
 
 ## Verdadeiro onde a água cobre uma pessoa e só dá para passar nadando.
 static func fundo_demais(p: Vector2) -> bool:
-	return margem(p) < 0.0 and altura(p) < FUNDO_ONDE_NADA
+	return _agua == "agua" and margem(p) < 0.0 and altura(p) < FUNDO_ONDE_NADA
 
 
 static func na_bacia(bacia: Dictionary, p: Vector2) -> float:
@@ -104,6 +159,8 @@ static func na_bacia(bacia: Dictionary, p: Vector2) -> float:
 
 
 static func na_lava(p: Vector2, folga := 1.15) -> bool:
+	if Regioes.reino > 0:
+		return _agua == "lava" and margem(p) < 1.5
 	if p.distance_to(Regioes.CALDEIRA) > 70.0:
 		return false
 	return BACIAS.any(func(b: Dictionary) -> bool: return na_bacia(b, p) < folga)
@@ -117,21 +174,31 @@ static func distancia_da_estrada(p: Vector2) -> float:
 ## Pesos do terreno: r = trilha, g = basalto, b = lama, a = piso de pedra.
 static func superficie(p: Vector2) -> Color:
 	var trilha := 1.0 - smoothstep(1.4, 4.0, distancia_da_estrada(p))
-	if p.distance_to(Regioes.REFUGIO) < 60.0:
+	if p.distance_to(Regioes.LISTA[0].centro) < 60.0:
 		trilha = maxf(trilha, (1.0 - smoothstep(0.35, 0.95, Regioes.dentro(Regioes.LISTA[0], p))) * 0.8)
 	var basalto := 0.0
 	var ate := p.distance_to(Regioes.CALDEIRA)
-	if ate < 420.0:
+	if _basalto > 0.0:
+		basalto = smoothstep(0.3 - _basalto * 0.5, 0.45 - _basalto * 0.4, Regioes._ruido.get_noise_2dv(p * 0.5)) * 0.9 * smoothstep(3.0, 14.0, distancia_da_estrada(p))
+	if Regioes.reino == 0 and ate < 420.0:
 		basalto = 1.0 - smoothstep(0.85, 1.45, Regioes.dentro(Regioes.LISTA[4], p))
 		basalto = maxf(basalto, smoothstep(0.05, 0.3, Regioes._ruido.get_noise_2dv(p * 0.7)) * (1.0 - smoothstep(180.0, 420.0, ate)) * 0.72)
 	var lama := 1.0 - smoothstep(2.0, 11.0, margem(p))
+	var piso := 0.0
+	if Regioes.reino > 0:
+		for regiao: Dictionary in Regioes.LISTA:
+			if regiao.papel in ["arena", "masmorra"] and p.distance_to(regiao.centro) < 40.0:
+				piso = maxf(piso, 1.0 - smoothstep(15.0, 21.0, p.distance_to(regiao.centro)))
+		return Color(trilha * (1.0 - basalto * 0.7), basalto, lama if _agua in ["agua", "lodo"] else 0.0, piso)
 	var d := (p - Regioes.TRONO).abs()
-	var piso := 1.0 - smoothstep(0.85, 1.12, maxf(d.x / 18.0, d.y / 20.0))
+	piso = 1.0 - smoothstep(0.85, 1.12, maxf(d.x / 18.0, d.y / 20.0))
 	return Color(trilha * (1.0 - basalto * 0.7), basalto, lama, piso)
 
 
 ## 1 na terra seca dos mortos, 0 fora dela.
 static func terra_morta(p: Vector2) -> float:
+	if Regioes.reino > 0:
+		return 0.0
 	return 1.0 - smoothstep(60.0, 330.0, p.distance_to(Regioes.CEMITERIO) + Regioes._ruido.get_noise_2dv(p * 0.8) * 120.0)
 
 

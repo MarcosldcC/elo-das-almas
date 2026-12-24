@@ -1,24 +1,31 @@
 extends Node
 ## Mede o peso das cenas: triângulos, chamadas de desenho, memória e tempo de processador.
+## REINO=3 mede outro reino. SO_MEDIA=1 pula alta e baixa.
 ## Uso: godot res://testes/peso.tscn   (com --headless mede só o galope: tempo de cada quadro ao carregar pedaços)
 
-const PONTOS := {"aldeia": [Regioes.D_REFUGIO + Vector2(-3, 72.5), -0.6], "mata": [Vector2(-200, 1235), 1.4],
+var PONTOS := {"aldeia": [Regioes.D_REFUGIO + Vector2(-3, 72.5), -0.6], "mata": [Vector2(-200, 1235), 1.4],
 	"cemiterio": [Regioes.D_CEMITERIO + Vector2(62, 21), -0.1], "lago": [Regioes.D_LAGO + Vector2(-60, 22), 1.3]}
 
 
 func _ready() -> void:
+	Jogo.reino = int(OS.get_environment("REINO"))
 	var p: Node3D = (load("res://cenas/principal.tscn") as PackedScene).instantiate()
 	add_child(p)
 	while not p.pronto:
 		await get_tree().process_frame
 	p._interface.fechar_tela()
 	p._no_menu = false
+	var reino := Jogo.reino
 	Jogo.reiniciar()
-	Jogo.almas.assign(["lobo", "aranha"])
+	Jogo.reino = reino
+	for t: String in ["lobo", "aranha"]:
+		Jogo.guardar_alma(t, -1, 9)
 	p._criar_jogador()
 	p._povoar()
 	var j := Jogo.jogador
 	Jogo.bloqueado = false
+	if reino > 0:
+		PONTOS = {"vila": [Reinos.ponto(reino, "vila") + Vector2(0, 14), 0.0], "territorio": [Reinos.ponto(reino, "a") + Vector2(0, 14), 0.0]}
 	if DisplayServer.get_name() == "headless":
 		await _galope(p)
 		get_tree().quit()
@@ -27,6 +34,8 @@ func _ready() -> void:
 	RenderingServer.viewport_set_measure_render_time(tela, true)
 	Opcoes.nitidez = 1
 	for q in 3:
+		if q != 1 and OS.get_environment("SO_MEDIA") != "":
+			continue
 		Opcoes.qualidade = q
 		Opcoes.aplicar()
 		for nome: String in PONTOS:
@@ -68,7 +77,7 @@ func _galope(p: Node3D) -> void:
 		Opcoes.qualidade = q
 		Opcoes.aplicar()
 		Engine.max_fps = 0
-		var rota: Array = Regioes.estradas()[4]
+		var rota: Array = Regioes.estradas()[4] if Regioes.reino == 0 else Regioes.estradas()[1] + Regioes.estradas()[3]
 		await p._mundo.aguardar(rota[0])
 		var tempos: Array[float] = []
 		var onde: Vector2 = rota[0]

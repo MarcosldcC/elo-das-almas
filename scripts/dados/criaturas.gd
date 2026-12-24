@@ -9,7 +9,10 @@ const _VESTE := ["Ranger_Arms", "Ranger_Bracers", "Ranger_Body", "Ranger_Belt_1"
 const _VESTE_CAPUZ := _VESTE + ["Ranger_Hood", "Ranger_Belt_2"]
 const _VESTE_NOBRE := _VESTE + ["Ranger_Pauldron", "Ranger_Belt_2"]
 
-const DADOS := {
+## Tudo que existe: Umbraval mais os reinos, as dungeons e o abismo.
+static var DADOS: Dictionary = _UMBRAVAL.merged(Bestiario.criar())
+
+const _UMBRAVAL := {
 	"lobo": {
 		"nada": true, "nome": "Lobo das Cinzas", "familia": "Fera do bosque", "nivel": 3, "vida": 42, "dano": 8, "velocidade": 4.2, "alcance": 2.0,
 		"corpo": "fera", "fera": "lobo", "escala": 1.0, "habilidade": "investida",
@@ -55,7 +58,7 @@ const DADOS := {
 		],
 	},
 	"velador": {
-		"nome": "Velador dos Mortos", "familia": "Conjurador", "nivel": 8, "vida": 130, "dano": 18, "velocidade": 2.6, "alcance": 13.0,
+		"solitario": true, "nome": "Velador dos Mortos", "familia": "Conjurador", "nivel": 8, "vida": 130, "dano": 18, "velocidade": 2.6, "alcance": 13.0,
 		"corpo": "humano", "base": "wight_man", "tecido": "velador", "roupas": {"man_ranger": ["Ranger_Arms", "Ranger_Body", "Ranger_Feet", "Ranger_Legs", "Penitent_Cowl"]},
 		"escala": 1.05, "habilidade": "orbes", "mao_r": ["skull_staff"], "morte": "Death_Collapse",
 		"ataques": [{"tipo": "projetil", "prep": 0.8, "rec": 1.5, "dano": 1.0, "anim": "Spell_Simple_Shoot"}],
@@ -72,7 +75,7 @@ const DADOS := {
 		],
 	},
 	"golem": {
-		"fogo": true, "nome": "Casco de Basalto", "familia": "Filho da caldeira", "nivel": 11, "vida": 380, "dano": 24, "velocidade": 2.4, "alcance": 2.8,
+		"fogo": true, "solitario": true, "nome": "Casco de Basalto", "familia": "Filho da caldeira", "nivel": 11, "vida": 380, "dano": 24, "velocidade": 2.4, "alcance": 2.8,
 		"corpo": "golem", "escala": 1.0, "cor": Color("ff6a2b"), "habilidade": "terremoto",
 		"ataques": [
 			{"tipo": "corpo", "prep": 0.8, "rec": 1.0, "dano": 1.0},
@@ -111,4 +114,10 @@ const HABILIDADES := {
 	"investida": {"nome": "Bote Sombrio", "mana": 20.0, "texto": "Atravessa os inimigos à frente"},
 	"orbes": {"nome": "Lamentos Famintos", "mana": 28.0, "texto": "Três orbes que perseguem o alvo"},
 	"terremoto": {"nome": "Peso do Colosso", "mana": 40.0, "texto": "Impacto que fere e atordoa em área"},
+	"nevasca": {"nome": "Hálito Branco", "mana": 30.0, "texto": "Congela e fere quem estiver em volta"},
+	"veneno": {"nome": "Ferrão", "mana": 24.0, "texto": "Envenena todos por perto durante seis segundos"},
+	"sopro": {"nome": "Sopro de Brasa", "mana": 34.0, "texto": "Cone de fogo à frente"},
+	"mare": {"nome": "Maré Alta", "mana": 32.0, "texto": "Empurra os inimigos e cura você"},
+	"raio": {"nome": "Mão do Trovão", "mana": 38.0, "texto": "Raios caem nos cinco inimigos mais próximos"},
+	"cura": {"nome": "Benção Torta", "mana": 36.0, "texto": "Cura você e suas almas"},
 }

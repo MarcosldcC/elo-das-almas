@@ -105,6 +105,95 @@ static func aviso_circular(posicao: Vector3, raio: float, duracao: float) -> Nod
 	return grupo
 
 
+## Retângulo no chão que enche até o momento da investida.
+static func aviso_faixa(de: Vector3, direcao: Vector3, longe: float, largo: float, duracao: float) -> Node3D:
+	var grupo := Node3D.new()
+	Jogo.mundo.add_child(grupo)
+	grupo.global_position = de + Vector3.UP * 0.14
+	grupo.rotation.y = atan2(direcao.x, direcao.z)
+	var borda := Formas.caixa(Vector3(largo, 0.02, longe), _material_luz(Color(1.0, 0.2, 0.12, 0.16)))
+	borda.position.z = longe * 0.5
+	var cheio := Formas.caixa(Vector3(largo, 0.03, longe), _material_luz(Color(1.0, 0.32, 0.14, 0.26)))
+	grupo.add_child(borda)
+	grupo.add_child(cheio)
+	cheio.scale.z = 0.02
+	var t := grupo.create_tween()
+	t.tween_property(cheio, "scale:z", 1.0, duracao)
+	t.parallel().tween_property(cheio, "position:z", longe * 0.5, duracao)
+	t.tween_callback(grupo.queue_free)
+	return grupo
+
+
+static func aviso_leque(de: Vector3, direcao: Vector3, longe: float, meia_abertura: float, duracao: float) -> Node3D:
+	var no := Formas.malha(_leque(longe, meia_abertura), _material_luz(Color(1.0, 0.26, 0.12, 0.1)))
+	no.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Jogo.mundo.add_child(no)
+	no.global_position = de + Vector3.UP * 0.14
+	no.rotation.y = atan2(direcao.x, direcao.z)
+	var t := no.create_tween()
+	t.tween_property(no.material_override, "albedo_color:a", 0.46, duracao)
+	t.tween_callback(no.queue_free)
+	return no
+
+
+static func _leque(longe: float, meia_abertura: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 14:
+		var a := lerpf(-meia_abertura, meia_abertura, i / 14.0)
+		var b := lerpf(-meia_abertura, meia_abertura, (i + 1) / 14.0)
+		for v: Vector3 in [Vector3.ZERO, Vector3(sin(a), 0, cos(a)) * longe, Vector3(sin(b), 0, cos(b)) * longe]:
+			st.set_normal(Vector3.UP)
+			st.add_vertex(v)
+	return st.commit()
+
+
+## Jorro de partículas em cone.
+static func sopro(de: Vector3, direcao: Vector3, longe: float, cor: Color) -> void:
+	var p := _particulas(cor, 90, 0.6)
+	p.one_shot = true
+	p.explosiveness = 0.35
+	p.direction = direcao
+	p.spread = 28.0
+	p.gravity = Vector3.ZERO
+	p.initial_velocity_min = longe * 1.0
+	p.initial_velocity_max = longe * 1.9
+	(p.mesh as QuadMesh).size = Vector2.ONE * 0.75
+	Jogo.mundo.add_child(p)
+	p.global_position = de
+	p.emitting = true
+	p.get_tree().create_timer(1.6).timeout.connect(p.queue_free)
+
+
+## Risco de luz entre dois pontos, para investidas.
+static func rastro(de: Vector3, ate: Vector3, cor: Color) -> void:
+	if de.distance_to(ate) < 0.3:
+		return
+	var risco := Formas.cilindro(0.5, 0.05, de.distance_to(ate), _material_luz(Color(cor, 0.5)), 8)
+	Jogo.mundo.add_child(risco)
+	risco.global_position = (de + ate) * 0.5 + Vector3.UP * 1.0
+	risco.quaternion = Quaternion(Vector3.UP, (ate - de).normalized())
+	var t := risco.create_tween()
+	t.tween_property(risco.material_override, "albedo_color:a", 0.0, 0.3)
+	t.tween_callback(risco.queue_free)
+
+
+## Raio que cai do alto em um ponto.
+static func relampago(alvo: Vector3, cor := Color(0.8, 0.88, 1.0, 0.95), de_onde := 46.0) -> void:
+	var material := _material_luz(cor)
+	var de := alvo + Vector3(randf_range(-0.2, 0.2) * de_onde, de_onde, randf_range(-0.2, 0.2) * de_onde)
+	for i in 9:
+		var ate := de.lerp(alvo, 1.0 / (9 - i)) + (Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)) * de_onde * 0.035 if i < 8 else Vector3.ZERO)
+		var trecho := Formas.cilindro(0.09, 0.09, de.distance_to(ate), material, 5)
+		Jogo.mundo.add_child(trecho)
+		trecho.global_position = (de + ate) * 0.5
+		trecho.quaternion = Quaternion(Vector3.UP, (ate - de).normalized())
+		var some := trecho.create_tween()
+		some.tween_interval(0.16)
+		some.tween_callback(trecho.queue_free)
+		de = ate
+
+
 ## Onda de choque no chão.
 static func impacto(posicao: Vector3, raio: float, cor := Color("ffb27a")) -> void:
 	var forma := TorusMesh.new()

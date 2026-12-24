@@ -8,7 +8,7 @@ signal voltar_ao_menu
 
 const LETRAS_POR_SEGUNDO := 55.0
 const COMANDOS := [["", "Mover"], ["correr", "Correr"], ["esquivar", "Esquivar"], ["atacar", "Golpe"], ["ataque_pesado", "Golpe pesado"], ["interagir", "Interagir, prender alma"],
-	["habilidade", "Poder da alma"], ["trocar_alma", "Trocar alma"], ["pocao", "Poção"], ["travar", "Travar mira"], ["montar", "Montar no cervo"], ["painel", "Atributos"], ["mapa", "Mapa"]]
+	["habilidade", "Poder da alma"], ["trocar_alma", "Trocar alma"], ["pocao", "Poção"], ["travar", "Travar mira"], ["bloquear", "Bloquear e aparar"], ["tecnica", "Técnica da arma"], ["trocar_arma", "Trocar de arma"], ["trilha", "Mostrar o caminho"], ["montar", "Montar no cervo"], ["painel", "Bolsa e atributos"], ["mapa", "Mapa"]]
 
 var _raiz: Control
 var _jogo: Control
@@ -53,6 +53,9 @@ var _dialogo_seguir: Control
 var _tela: Control
 var _painel_aberto := false
 var _fps: Label
+var _perigo: Barra ## frio, ar ou calor do reino
+var _perigo_nome: Label
+var _espaco_tecnica: EspacoTecnica
 var _ouro: Label
 var _avancar := false
 
@@ -69,6 +72,7 @@ func _ready() -> void:
 	_montar_acoes()
 	_montar_chefe()
 	_montar_centro()
+	_jogo.add_child(Tutorial.new())
 	_veu = _cheio(ColorRect.new(), _raiz) as ColorRect
 	_veu.color = Color(0.05, 0.02, 0.03, 0.0)
 	_montar_dialogo()
@@ -108,19 +112,28 @@ func _process(_delta: float) -> void:
 		return
 	var jogador := Jogo.jogador
 	var eu := Vector2(jogador.global_position.x, jogador.global_position.z)
+	var em_dungeon := Jogo.mundo.masmorra != null
+	_missao_distancia.visible = Jogo.missao_atual().evento != "" and not em_dungeon
 	var falta := eu.distance_to(Jogo.missao_atual().alvo)
 	_missao_distancia.text = "%d metros" % int(falta) if falta < 1000.0 else "%.1f km" % (falta / 1000.0)
 	_fps.visible = Opcoes.mostrar_fps
 	if _fps.visible:
 		_fps.text = "%d FPS  ·  nitidez %d%%" % [Engine.get_frames_per_second(), roundi(Opcoes.escala_3d() * 100)]
 	_ouro.text = "%d de ouro" % Jogo.ouro
+	var mecanica := Jogo.mundo.mecanica
+	_perigo.visible = mecanica != null and mecanica.nome() != "" and Jogo.mundo.masmorra == null
+	_perigo_nome.visible = _perigo.visible
+	if _perigo.visible:
+		_perigo.valor = mecanica.medida
+		_perigo._cor = Mecanica.CORES[mecanica.tipo]
+		_perigo_nome.text = mecanica.nome()
 	if is_instance_valid(_chefe) and not _chefe.morto and _chefe.em_luta and _chefe.distancia_ate(jogador) < 40.0:
 		_chefe_barra.valor = _chefe.vida / _chefe.vida_maxima
 		_chefe_barra.rotulo = "%d / %d" % [ceili(_chefe.vida), int(_chefe.vida_maxima)]
 	else:
 		_caixa_chefe.visible = false
 	var regiao := Regioes.mais_proxima(eu)
-	if regiao.nome != _regiao_atual and Regioes.dentro(regiao, eu) < 1.0 and not Jogo.bloqueado:
+	if not em_dungeon and regiao.nome != _regiao_atual and Regioes.dentro(regiao, eu) < 1.0 and not Jogo.bloqueado:
 		_regiao_atual = regiao.nome
 		anunciar(regiao.nome)
 	_posicionar_mira(jogador)
@@ -219,6 +232,13 @@ func _montar_status() -> void:
 	linha.add_child(Estilo.tecla_de("painel"))
 	linha.add_child(Estilo.texto("", 20, Estilo.OURO, Estilo.FORTE))
 	_pontos = linha
+	_perigo = Barra.nova(Color.WHITE, Vector2(300, 24), "", true)
+	bloco.add_child(_perigo)
+	_perigo.position = Vector2(162, 162)
+	_perigo.size = Vector2(300, 24)
+	_perigo_nome = Estilo.texto("", 17, Estilo.TEXTO, Estilo.FORTE)
+	bloco.add_child(_perigo_nome)
+	_perigo_nome.position = Vector2(162, 186)
 
 
 func _montar_direita() -> void:
@@ -271,6 +291,8 @@ func _montar_acoes() -> void:
 	coluna.add_child(linha)
 	_espaco_pocao = Espaco.new()
 	_espaco_poder = Espaco.new()
+	_espaco_tecnica = EspacoTecnica.new()
+	linha.add_child(_espaco_tecnica)
 	linha.add_child(_espaco_pocao)
 	linha.add_child(_espaco_poder)
 	linha.add_child(Estilo.imagem(Estilo.peca("mira"), Vector2(26, 84)))
@@ -399,14 +421,15 @@ func _atualizar_recursos() -> void:
 	_folego.rotulo = "%d / %d" % [int(j.folego), int(Jogo.folego_maximo())]
 	_espaco_pocao.atualizar(Estilo.peca("icone_pocao"), false, Jogo.pocoes == 0, str(Jogo.pocoes))
 	if not Jogo.almas.is_empty():
-		var tipo: String = Criaturas.DADOS[Jogo.almas[Jogo.alma_ativa]].habilidade
-		_espaco_poder.atualizar(Estilo.peca("icone_" + tipo), false, j.mana < float(Criaturas.HABILIDADES[tipo].mana), str(int(Criaturas.HABILIDADES[tipo].mana)))
+		var tipo: String = Criaturas.DADOS[Jogo.almas[Jogo.alma_ativa].t].habilidade
+		_espaco_poder.atualizar(Estilo.icone_do_poder(tipo), false, j.mana < float(Criaturas.HABILIDADES[tipo].mana), str(int(Criaturas.HABILIDADES[tipo].mana)))
 
 
 func _atualizar_missao() -> void:
 	var m := Jogo.missao_atual()
 	_missao_titulo.text = m.titulo
-	_missao_texto.text = m.texto + ("  %d/%d" % [Jogo.contagem, m.total] if int(m.total) > 1 else "")
+	var feito := Jogo.selos.size() if m.evento == "selo" else Jogo.contagem
+	_missao_texto.text = m.texto + ("  %d/%d" % [feito, m.total] if int(m.total) > 1 else "")
 	_missao_distancia.visible = m.evento != ""
 
 
@@ -415,12 +438,12 @@ func _atualizar_alma() -> void:
 	for i in _espacos_alma.size():
 		var espaco := _espacos_alma[i]
 		espaco.visible = i < vagas
-		espaco.atualizar(Elenco.retrato(Jogo.almas[i]) if i < Jogo.almas.size() else null, i == Jogo.alma_ativa and i < Jogo.almas.size())
+		espaco.atualizar(Elenco.retrato(Jogo.almas[i].t) if i < Jogo.almas.size() else null, i == Jogo.alma_ativa and i < Jogo.almas.size())
 	if Jogo.almas.is_empty():
 		_poder_nome.text = ""
 		_espaco_poder.atualizar(null)
 		return
-	var ficha: Dictionary = Criaturas.DADOS[Jogo.almas[Jogo.alma_ativa]]
+	var ficha: Dictionary = Criaturas.DADOS[Jogo.almas[Jogo.alma_ativa].t]
 	_poder_nome.text = Criaturas.HABILIDADES[ficha.habilidade].nome
 
 
@@ -439,7 +462,7 @@ func dica(texto: String) -> void:
 		_ancorar(_dica, Control.PRESET_CENTER_BOTTOM, 205)
 
 
-func avisar(titulo: String, texto: String, icone := "") -> void:
+func avisar(titulo: String, texto: String, icone := "", cor := Estilo.OURO) -> void:
 	var painel := PanelContainer.new()
 	painel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	painel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -452,11 +475,11 @@ func avisar(titulo: String, texto: String, icone := "") -> void:
 	var coluna := VBoxContainer.new()
 	coluna.add_theme_constant_override("separation", 0)
 	linha.add_child(coluna)
-	coluna.add_child(Estilo.titulo(titulo, 20))
+	coluna.add_child(Estilo.titulo(titulo, 20, cor))
 	if texto != "":
 		coluna.add_child(Estilo.texto(texto, 20))
 	_avisos.add_child(painel)
-	while _avisos.get_child_count() > 3:
+	while _avisos.get_child_count() > 5:
 		_avisos.get_child(0).free()
 	painel.modulate.a = 0.0
 	var t := painel.create_tween()
@@ -497,6 +520,7 @@ func conversar(falas: Array) -> void:
 	_dialogo_seguir.visible = true
 	for fala: Array in falas:
 		await _falar(fala[0], fala[1])
+	Audio.calar()
 	_dialogo.visible = false
 
 
@@ -538,7 +562,8 @@ func _falar(quem: String, conteudo: String) -> void:
 	_dialogo_nome.text = quem
 	_mostrar_retrato(quem)
 	_ajustar_letra()
-	_dialogo_texto.text = conteudo
+	var com_som := Audio.falar(quem, conteudo)
+	_dialogo_texto.text = conteudo if Opcoes.legendas or not com_som else "..."
 	_dialogo_texto.visible_ratio = 0.0
 	_avancar = false
 	var t := create_tween()
@@ -642,92 +667,116 @@ func fechar_tela() -> void:
 
 func _abrir_atributos() -> void:
 	_pausar_com_tela()
-	_desenhar_atributos()
+	var coluna := _nova_tela(1200, "Kaion")
+	coluna.add_child(Painel.novo())
+	coluna.add_child(Estilo.botao("Voltar", fechar_tela))
 
 
-func _desenhar_atributos() -> void:
-	const EFEITOS := {
-		"forca": ["espada", "Dano dos golpes"], "vitalidade": ["vida", "Vida máxima"],
-		"agilidade": ["folego", "Velocidade, fôlego e crítico"], "espirito": ["alma", "Mana, poder das almas e vagas"],
-	}
-	var coluna := _nova_tela(980, "Kaion")
-	var corpo := HBoxContainer.new()
-	corpo.add_theme_constant_override("separation", 40)
-	coluna.add_child(corpo)
-	var esquerda := VBoxContainer.new()
-	esquerda.add_theme_constant_override("separation", 8)
-	corpo.add_child(esquerda)
-	var quadro := _quadro(250)
-	(quadro.get_node("Figura") as TextureRect).texture = Elenco.retrato("kaion")
-	esquerda.add_child(quadro)
-	for par: Array in [["Nível", Jogo.nivel], ["Dano", int(Jogo.dano_base())], ["Vida", Jogo.vida_maxima()], ["Crítico", "%d%%" % roundi(Jogo.chance_critico() * 100)],
-			["Ouro", Jogo.ouro], ["Arma", ("Lâmina do Crepúsculo" if Jogo.tem_lamina else "Adaga gasta") + (" +%d" % Jogo.afiacao if Jogo.afiacao > 0 else "")]]:
-		var linha := HBoxContainer.new()
-		var nome := Estilo.texto(par[0], 20, Estilo.SUAVE)
-		nome.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		linha.add_child(nome)
-		linha.add_child(Estilo.texto(str(par[1]), 20, Estilo.TEXTO, Estilo.FORTE))
-		esquerda.add_child(linha)
-	var direita := VBoxContainer.new()
-	direita.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	direita.add_theme_constant_override("separation", 10)
-	corpo.add_child(direita)
-	direita.add_child(Estilo.titulo("%d pontos para usar" % Jogo.pontos if Jogo.pontos > 0 else "Suba de nível para ganhar pontos", 21, Estilo.OURO if Jogo.pontos > 0 else Estilo.SUAVE))
-	for chave: String in Jogo.NOMES_ATRIBUTOS:
-		var linha := HBoxContainer.new()
-		linha.add_theme_constant_override("separation", 16)
-		direita.add_child(linha)
-		linha.add_child(Estilo.imagem(Estilo.peca("icone_" + EFEITOS[chave][0]), Vector2(48, 48)))
+## Balcões: quem chama espera o jogador sair.
+func abrir_loja(estoque: Array[Dictionary]) -> void:
+	await _balcao("Loja", Painel.novo("loja", estoque))
+
+
+func abrir_forja() -> void:
+	await _balcao("Forja", Painel.novo("forja"))
+
+
+func _balcao(titulo: String, painel: Painel) -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var coluna := _nova_tela(1200, titulo)
+	coluna.add_child(painel)
+	var saiu := [false]
+	var sair := Estilo.botao("Sair", func() -> void: saiu[0] = true)
+	coluna.add_child(sair)
+	sair.grab_focus()
+	while not saiu[0]:
+		if Input.is_action_just_pressed("pausar") or not is_instance_valid(painel):
+			break
+		await get_tree().process_frame
+	if is_instance_valid(_tela):
+		_tela.queue_free()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Nove cartões, um por estilo. Devolve o tipo escolhido.
+func escolher_arma() -> String:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var coluna := _nova_tela(1240, "Escolha sua arma")
+	var grade := GridContainer.new()
+	grade.columns = 3
+	grade.add_theme_constant_override("h_separation", 14)
+	grade.add_theme_constant_override("v_separation", 14)
+	coluna.add_child(grade)
+	var escolha := [""]
+	for tipo: String in Armas.TIPOS:
+		var ficha: Dictionary = Armas.TIPOS[tipo]
+		var cartao := PanelContainer.new()
+		cartao.custom_minimum_size = Vector2(370, 190)
+		grade.add_child(cartao)
+		var dentro := VBoxContainer.new()
+		cartao.add_child(dentro)
+		var topo := HBoxContainer.new()
+		topo.add_theme_constant_override("separation", 12)
+		dentro.add_child(topo)
+		topo.add_child(QuadroItem.novo({"id": -9, "lugar": "arma", "tipo": tipo, "nome": ficha.nome, "nivel": 2, "raridade": 1, "melhoria": 0, "bonus": {}}, false))
 		var textos := VBoxContainer.new()
 		textos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		textos.add_theme_constant_override("separation", -3)
-		textos.add_child(Estilo.texto(Jogo.NOMES_ATRIBUTOS[chave], 24, Estilo.TEXTO, Estilo.FORTE))
-		textos.add_child(Estilo.texto(EFEITOS[chave][1], 18, Estilo.SUAVE))
-		linha.add_child(textos)
-		linha.add_child(Estilo.titulo(str(Jogo.atributos[chave]), 30))
-		var mais := Estilo.botao("+", func() -> void:
-			Jogo.gastar_ponto(chave)
-			_desenhar_atributos())
-		mais.disabled = Jogo.pontos <= 0
-		linha.add_child(mais)
-	direita.add_child(Estilo.divisoria())
-	direita.add_child(Estilo.titulo("Almas presas  %d / %d" % [Jogo.almas.size(), Jogo.vagas_de_alma()], 21, Estilo.ALMA))
-	if Jogo.almas.is_empty():
-		direita.add_child(Estilo.texto("Derrote um inimigo e chegue perto da alma para prendê-la.", 19, Estilo.SUAVE))
-	for tipo in Jogo.almas:
-		var ficha: Dictionary = Criaturas.DADOS[tipo]
-		var poder: Dictionary = Criaturas.HABILIDADES[ficha.habilidade]
-		var linha := HBoxContainer.new()
-		linha.add_theme_constant_override("separation", 14)
-		var espaco := Espaco.new()
-		espaco.custom_minimum_size = Vector2(64, 64)
-		espaco.atualizar(Elenco.retrato(tipo))
-		linha.add_child(espaco)
-		var textos := VBoxContainer.new()
-		textos.add_theme_constant_override("separation", -3)
-		textos.add_child(Estilo.texto("%s  ·  %s" % [ficha.nome, poder.nome], 21, Estilo.TEXTO, Estilo.FORTE))
-		textos.add_child(Estilo.texto(poder.texto, 18, Estilo.SUAVE))
-		linha.add_child(textos)
-		direita.add_child(linha)
-	coluna.add_child(Estilo.botao("Voltar", fechar_tela))
+		topo.add_child(textos)
+		textos.add_child(Estilo.titulo(ficha.nome, 19))
+		var resumo := Estilo.texto(ficha.resumo, 17, Estilo.SUAVE)
+		resumo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		resumo.custom_minimum_size.x = 210
+		textos.add_child(resumo)
+		dentro.add_child(Estilo.botao("Escolher", func() -> void: escolha[0] = tipo))
+	(grade.get_child(0).find_children("*", "Button", true, false)[1] as Button).grab_focus()
+	while escolha[0] == "":
+		await get_tree().process_frame
+	_tela.queue_free()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	return escolha[0]
+
+
+## Créditos do final, com a tela escura. Qualquer tecla de avançar encerra.
+func mostrar_creditos() -> void:
+	await escurecer(0.92, 1.2)
+	var coluna := VBoxContainer.new()
+	coluna.add_theme_constant_override("separation", 16)
+	_raiz.add_child(coluna)
+	for linha: Array in [["Elo das Almas", 62, Color("ffdf9c")], ["Uma jornada de Marcos", 28, Estilo.TEXTO], ["", 12, Estilo.TEXTO],
+			["Modelos: Quaternius, Poly Haven, Kenney, Kay Lousberg e The Lost Storm", 21, Estilo.SUAVE], ["Créditos completos na pasta licencas", 19, Estilo.SUAVE], ["", 12, Estilo.TEXTO],
+			["Nível %d  ·  %d lugares  ·  %d baús" % [Jogo.nivel, Jogo.descobertos.size(), Jogo.baus.size()], 24, Estilo.OURO], ["Aperte %s para continuar" % Opcoes.nome_da_tecla("interagir"), 20, Estilo.SUAVE]]:
+		var rotulo := Estilo.titulo(linha[0], linha[1], linha[2]) if int(linha[1]) > 40 else Estilo.texto(linha[0], linha[1], linha[2])
+		rotulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		coluna.add_child(rotulo)
+	_ancorar(coluna, Control.PRESET_CENTER, 0)
+	await get_tree().create_timer(1.0).timeout
+	_avancar = false
+	while not _avancar and not Input.is_action_just_pressed("interagir"):
+		await get_tree().process_frame
+	coluna.queue_free()
+	await escurecer(0.0, 1.0)
 
 
 func _abrir_mapa() -> void:
 	_pausar_com_tela()
-	var coluna := _nova_tela(880, "Umbraval")
+	var coluna := _nova_tela(880, "Umbraval" if Regioes.reino == 0 else Reinos.FICHAS[Regioes.reino].nome)
 	var mapa := Minimapa.novo(_imagem_mapa, 740, true)
 	mapa.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	coluna.add_child(mapa)
-	var vistos := "Lugares achados: %d de %d  ·  Baús abertos: %d" % [Jogo.descobertos.size(), Jogo.mundo.lugares.size(), Jogo.baus.size()]
+	var vistos := "Lugares achados: %d de %d  ·  Baús abertos: %d" % [_neste_reino(Jogo.descobertos), Jogo.mundo.lugares.size(), _neste_reino(Jogo.baus)]
 	coluna.add_child(Estilo.texto(vistos, 20, Estilo.SUAVE))
 	coluna.add_child(Estilo.botao("Voltar", fechar_tela))
+
+
+func _neste_reino(numeros: Array[int]) -> int:
+	return numeros.filter(func(n: int) -> bool: return floori(n / 1000.0) == Regioes.reino).size()
 
 
 func _abrir_pausa() -> void:
 	if not _painel_aberto:
 		_pausar_com_tela()
-	var coluna := _nova_tela(720, "Pausa")
-	coluna.add_child(_lista_de_comandos(2))
+	var coluna := _nova_tela(960, "Pausa")
+	coluna.add_child(_lista_de_comandos(3))
 	coluna.add_child(Estilo.divisoria())
 	coluna.add_child(Estilo.texto("O jogo grava ao descansar na fogueira, abrir baú e avançar na missão.", 19, Estilo.SUAVE))
 	var continuar := Estilo.botao("Continuar", fechar_tela)

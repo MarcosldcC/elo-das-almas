@@ -84,6 +84,9 @@ func _som() -> void:
 	_faixa("Volume geral", "volume_geral", 0.0, 1.0, 0.1, em_por_cento)
 	_faixa("Música", "volume_musica", 0.0, 1.0, 0.1, em_por_cento)
 	_faixa("Efeitos", "volume_efeitos", 0.0, 1.0, 0.1, em_por_cento)
+	_faixa("Vozes", "volume_vozes", 0.0, 1.0, 0.1, em_por_cento)
+	_lista("Voz do computador", "voz_do_computador", [false, true], _sim_ou_nao, "Lê as falas que ainda não têm gravação")
+	_lista("Legendas", "legendas", [false, true], _sim_ou_nao, "Sem legenda, o texto só aparece quando a fala não tem som")
 	_faixa("Tamanho dos diálogos", "escala_dialogo", 0.8, 1.5, 0.1, em_por_cento)
 	_faixa("Tamanho da interface", "escala_interface", 0.8, 1.2, 0.1, em_por_cento)
 
@@ -91,6 +94,11 @@ func _som() -> void:
 func _jogo() -> void:
 	_lista("Dificuldade", "dificuldade", range(Opcoes.DIFICULDADES.size()), func(v: int) -> String: return Opcoes.DIFICULDADES[v],
 		"Muda o dano na hora; a vida, nos próximos inimigos que surgirem")
+	_lista("Tutorial na tela", "tutorial_ligado", [false, true], _sim_ou_nao)
+	_linha("Repetir o tutorial").add_child(Estilo.botao("Recomeçar", func() -> void:
+		Jogo.tutorial = 0
+		Opcoes.mudar("tutorial_ligado", true)
+		_abrir(3)))
 
 
 # --- Linhas -------------------------------------------------------------------------

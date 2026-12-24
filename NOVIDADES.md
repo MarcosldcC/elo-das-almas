@@ -1,9 +1,10 @@
-- Reino gigante: cerca de 5,4 km de estrada do Refúgio ao Trono, mais de 15 minutos a pé.
-- 74 lugares para achar, cada um com baú e quase todos com guardas; mais de 450 inimigos, mais fortes conforme a região.
-- Muito mais leve: só o entorno fica carregado. Qualidade escolhida para o seu PC, e nitidez que se ajusta sozinha.
-- Tela de configurações: vídeo, teclas, mouse, som, texto e dificuldade.
-- Montaria: fale com Tomé e aperte H para chamar o cervo.
-- Kaion nada, gastando fôlego. Lobos, cervos e ladrões também; golems, ossadas e aranhas param na margem.
-- Captura por chance: três tentativas, conforme a diferença de nível. Com o elo cheio, você escolhe quem libertar.
-- Clima: chuva, neblina, cinzas e tempestade com raios que caem de verdade.
-- Ouro dos inimigos e baús paga Brasa para afiar sua arma.
+- A história agora vai até o fim: depois de Aldric, sete reinos novos, oito selos e a Rainha sem Nome, com dois finais.
+- Reinos do Gelo, do Deserto, do Pântano, do Vulcão, Submerso, da Pedra e dos Céus. Cada um tem vila, chefes, bichos, clima e um perigo próprio.
+- Dungeons com andares sorteados, armadilhas e chefes em arenas feitas à mão. O abismo tem 30 andares.
+- Nove armas: espada e escudo, montante, machado, adagas, lança, karambit, corrente de duas lâminas, cajado e arco. Cada uma com golpes e técnica próprios.
+- Bloqueio e aparo na tecla C. Troca de arma na tecla X.
+- Itens com raridade, loja, forja, três árvores de habilidade e almas que sobem de nível e evoluem.
+- Vila de verdade: casas com portas que abrem, camas para dormir, loja, forja e gente andando.
+- Dia e noite, tutorial que pode ser desligado e uma trilha de luz na tecla G que mostra o caminho.
+- Legendas em todas as falas, com voz provisória do computador até as vozes gravadas ficarem prontas.
+- Sua gravação da 0.4 continua valendo.

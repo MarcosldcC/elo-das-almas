@@ -21,6 +21,11 @@ const VAO := 6.0 ## metros entre candidatas a árvore
 const CAPIM_POR_METRO := 0.8
 
 static var _malhas := {}
+static var _ficha := {} ## cores e espécies do reino atual; vazio em Umbraval
+
+
+static func preparar() -> void:
+	_ficha = Reinos.FICHAS[Regioes.reino] if Regioes.reino > 0 else {}
 
 
 # --- Contas, seguras em qualquer thread ----------------------------------------------
@@ -41,25 +46,39 @@ static func arvores(canto: Vector2, lado: float, semente: int) -> Array:
 			var qual := sorte.randi()
 			# As árvores nascem em grupos, com clareiras entre eles.
 			var bosque := smoothstep(-0.35, 0.3, r.get_noise_2dv(p * 0.55 + Vector2(40, 7)))
-			if sorteio > bosque * 0.62:
+			var densidade: float = _ficha.mata if not _ficha.is_empty() else 0.62
+			if sorteio > bosque * densidade:
 				continue
-			var especie := _especie(p, sorteio / maxf(bosque * 0.62, 0.01))
+			var especie := _especie(p, sorteio / maxf(bosque * densidade, 0.01))
 			if especie == "" or not _livre(p):
 				continue
 			var y0 := Terreno.altura(p)
-			if y0 < 0.9 or y0 > 140.0:
+			if y0 < 0.9 or y0 > 140.0 or Terreno.no_vazio(y0 - 25.0):
 				continue
 			var ficha: Array = ESPECIES[especie]
 			var malha: int = int(ficha[0]) + qual % (int(ficha[1]) - int(ficha[0]) + 1)
 			var faixa: Vector2 = ficha[3]
-			var cores: Array = ficha[2]
+			var cores: Array = ficha[2] if _ficha.is_empty() else _cores_de(especie)
 			var cor: Color = (cores[(qual >> 8) % cores.size()] as Color).darkened(tamanho * 0.22)
 			var base := Basis.from_euler(Vector3(sin(giro * 7.0) * 0.05, giro, cos(giro * 5.0) * 0.05))
 			lista.append([malha, Vector3(p.x, y0 - 0.15, p.y), lerpf(faixa.x, faixa.y, tamanho), base, cor.srgb_to_linear()])
 	return lista
 
 
+static func _cores_de(especie: String) -> Array:
+	for par: Array in _ficha.arvores:
+		if par[0] == especie:
+			return par[2]
+	return OUTONO
+
+
 static func _especie(p: Vector2, sorteio: float) -> String:
+	if not _ficha.is_empty():
+		for par: Array in _ficha.arvores:
+			sorteio -= float(par[1])
+			if sorteio <= 0.0:
+				return par[0]
+		return _ficha.arvores[0][0]
 	var caldeira := p.distance_to(Regioes.CALDEIRA)
 	if caldeira < 420.0:
 		return "seca" if sorteio < 0.12 + caldeira * 0.0006 else ""
@@ -83,7 +102,7 @@ static func _livre(p: Vector2) -> bool:
 		return false
 	for i in Regioes.LISTA.size():
 		var regiao: Dictionary = Regioes.LISTA[i]
-		if p.distance_to(regiao.centro) < 70.0 and Regioes.dentro(regiao, p) < (0.4 if i == 1 else 1.02):
+		if p.distance_to(regiao.centro) < 70.0 and Regioes.dentro(regiao, p) < (0.4 if i == 1 and _ficha.is_empty() else 1.02):
 			return false
 	for lugar: Array in Terreno._lugares.get(Vector2i((p / Terreno.CASA).floor()), []):
 		if p.distance_to(lugar[0]) < float(lugar[2]) + 1.0:
@@ -97,6 +116,10 @@ static func rasteiras(canto: Vector2, lado: float, semente: int, chao: PackedFlo
 	sorte.seed = semente + 5
 	var r := Regioes._ruido
 	var lista := []
+	var palha: Array = PALHA if _ficha.is_empty() else _ficha.capim
+	var folhas: Array = OUTONO if _ficha.is_empty() else (_ficha.arvores[0][2] as Array)
+	if not _ficha.is_empty():
+		fartura *= float(_ficha.fartura)
 	for i in int(lado * lado * CAPIM_POR_METRO * fartura):
 		var g := Vector2(sorte.randf(), sorte.randf()) * n
 		var giro := sorte.randf() * TAU
@@ -108,13 +131,13 @@ static func rasteiras(canto: Vector2, lado: float, semente: int, chao: PackedFlo
 		var k := y * (n + 1) + x
 		var tinta := tintas[k]
 		var y0 := _na_grade(chao, k, n + 1, g - Vector2(x, y))
-		if tinta.r > 0.25 or tinta.g > 0.3 or tinta.a > 0.2 or y0 < 0.5 or y0 > 90.0:
+		if tinta.r > 0.25 or tinta.g > 0.3 or tinta.a > 0.2 or y0 < 0.5 or y0 > 140.0 or Terreno.no_vazio(y0 - 25.0):
 			continue
 		var p := canto + g * lado / n
 		var mancha := r.get_noise_2dv(p * 4.0 + Vector2(0, 60))
 		if mancha < -0.18:
 			continue
-		var tom: Color = PALHA[qual % PALHA.size()]
+		var tom: Color = palha[qual % palha.size()]
 		var morta := Terreno.terra_morta(p) if sorteio > 0.5 or qual % 4 == 0 else 0.0
 		tom = tom.lerp(Color("8f8478"), 0.75 * morta)
 		var escala := lerpf(0.28, 0.62, tamanho)
@@ -124,16 +147,16 @@ static func rasteiras(canto: Vector2, lado: float, semente: int, chao: PackedFlo
 				continue
 			nome = "Bush_Common" if qual % 5 < 3 else "Bush_Large"
 			escala *= 1.6
-			tom = (OUTONO[qual % OUTONO.size()] as Color).darkened(0.15)
+			tom = (folhas[qual % folhas.size()] as Color).darkened(0.15)
 		elif sorteio > 0.98:
 			nome = "Fern_1"
 			escala *= 1.8
-			tom = Color("a85f2e").lerp(Color("c98a3c"), tamanho)
+			tom = Color("a85f2e").lerp(Color("c98a3c"), tamanho) if _ficha.is_empty() else (folhas[qual % folhas.size()] as Color)
 		elif sorteio > 0.94:
 			nome = "Grass_Wispy_Tall"
 		elif sorteio > 0.86:
 			nome = "Grass_Wide_Short"
-			tom = tom.lerp(Color("9a5a34"), 0.35)
+			tom = tom.lerp(Color("9a5a34"), 0.35 if _ficha.is_empty() else 0.0)
 		lista.append([nome, Vector3(p.x, y0 - 0.03, p.y), escala, Basis(Vector3.UP, giro), tom.srgb_to_linear()])
 	return lista
 
@@ -167,10 +190,11 @@ static func empilhar(pilha: PackedFloat32Array, onde: Vector3, base: Basis, esca
 # --- Malhas, só na thread principal --------------------------------------------------------
 
 static func malha(nome: String) -> Mesh:
-	if not _malhas.has(nome):
+	var chave := nome + str(Regioes.reino) if nome.begins_with("Rock") else nome
+	if not _malhas.has(chave):
 		var rasteira := nome.begins_with("Grass") or nome.begins_with("Bush") or nome.begins_with("Fern")
-		_malhas[nome] = _vestir(nome, 0.16 if nome.begins_with("Grass") else 0.05, rasteira)
-	return _malhas[nome]
+		_malhas[chave] = _vestir(nome, 0.16 if nome.begins_with("Grass") else 0.05, rasteira)
+	return _malhas[chave]
 
 
 ## Lado do quadrado que enquadra a árvore, usado na foto e na versão de longe.
@@ -192,7 +216,7 @@ static func _vestir(nome: String, vento: float, rasteiro: bool) -> Mesh:
 			nova.surface_set_material(i, casca)
 			continue
 		if original.resource_name.begins_with("Rock"):
-			nova.surface_set_material(i, Acervo.material("lichen_rock", 2.6, Color("b5a596")))
+			nova.surface_set_material(i, Acervo.material("lichen_rock", 2.6, Color("b5a596") if _ficha.is_empty() else (_ficha.tinta as Color)))
 			continue
 		var folha := ShaderMaterial.new()
 		folha.shader = load("res://sombreadores/folhagem.gdshader")

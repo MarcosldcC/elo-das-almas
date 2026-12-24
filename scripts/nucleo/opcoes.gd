@@ -17,19 +17,21 @@ const DANO_INIMIGO := [0.6, 1.0, 1.45]
 const VIDA_INIMIGO := [0.8, 1.0, 1.3]
 const ACOES := [["frente", "Andar para a frente"], ["tras", "Andar para trás"], ["esquerda", "Andar para a esquerda"], ["direita", "Andar para a direita"],
 	["correr", "Correr"], ["esquivar", "Esquivar"], ["atacar", "Golpe"], ["ataque_pesado", "Golpe pesado"], ["interagir", "Interagir"], ["habilidade", "Poder da alma"],
-	["trocar_alma", "Trocar alma"], ["pocao", "Poção"], ["travar", "Travar mira"], ["montar", "Montar"], ["painel", "Atributos"], ["mapa", "Mapa"]]
+	["trocar_alma", "Trocar alma"], ["pocao", "Poção"], ["travar", "Travar mira"], ["bloquear", "Bloquear e aparar"], ["tecnica", "Técnica da arma"], ["trocar_arma", "Trocar de arma"],
+	["trilha", "Mostrar o caminho"], ["montar", "Montar"], ["painel", "Atributos"], ["mapa", "Mapa"]]
 const PADRAO := {
 	"frente": KEY_W, "tras": KEY_S, "esquerda": KEY_A, "direita": KEY_D, "correr": KEY_SHIFT, "esquivar": KEY_SPACE, "interagir": KEY_E,
-	"habilidade": KEY_Q, "trocar_alma": KEY_R, "pocao": KEY_F, "travar": KEY_T, "montar": KEY_H, "painel": KEY_TAB, "mapa": KEY_M, "pausar": KEY_ESCAPE,
+	"habilidade": KEY_Q, "trocar_alma": KEY_R, "pocao": KEY_F, "travar": KEY_T, "montar": KEY_H, "bloquear": KEY_C, "tecnica": KEY_V, "trocar_arma": KEY_X, "trilha": KEY_G, "painel": KEY_TAB, "mapa": KEY_M, "pausar": KEY_ESCAPE,
 	"atacar": -MOUSE_BUTTON_LEFT, "ataque_pesado": -MOUSE_BUTTON_RIGHT,
 }
 const BOTOES := {
 	"esquivar": JOY_BUTTON_B, "interagir": JOY_BUTTON_A, "habilidade": JOY_BUTTON_Y, "trocar_alma": JOY_BUTTON_DPAD_RIGHT, "pocao": JOY_BUTTON_X,
 	"travar": JOY_BUTTON_RIGHT_STICK, "painel": JOY_BUTTON_BACK, "pausar": JOY_BUTTON_START, "mapa": JOY_BUTTON_DPAD_UP, "correr": JOY_BUTTON_LEFT_STICK,
-	"atacar": JOY_BUTTON_RIGHT_SHOULDER, "ataque_pesado": JOY_BUTTON_LEFT_SHOULDER, "montar": JOY_BUTTON_DPAD_DOWN,
+	"atacar": JOY_BUTTON_RIGHT_SHOULDER, "ataque_pesado": JOY_BUTTON_LEFT_SHOULDER, "montar": JOY_BUTTON_DPAD_DOWN, "trocar_arma": JOY_BUTTON_DPAD_LEFT,
 }
 const EIXOS := {
 	"frente": [JOY_AXIS_LEFT_Y, -1.0], "tras": [JOY_AXIS_LEFT_Y, 1.0], "esquerda": [JOY_AXIS_LEFT_X, -1.0], "direita": [JOY_AXIS_LEFT_X, 1.0],
+	"bloquear": [JOY_AXIS_TRIGGER_LEFT, 1.0], "tecnica": [JOY_AXIS_TRIGGER_RIGHT, 1.0],
 	"olhar_cima": [JOY_AXIS_RIGHT_Y, -1.0], "olhar_baixo": [JOY_AXIS_RIGHT_Y, 1.0], "olhar_esquerda": [JOY_AXIS_RIGHT_X, -1.0], "olhar_direita": [JOY_AXIS_RIGHT_X, 1.0],
 }
 const NOMES_CURTOS := {"Space": "Espaço", "Escape": "Esc", "Left": "Seta esq.", "Right": "Seta dir.", "Up": "Seta cima", "Down": "Seta baixo", "Enter": "Enter", "CapsLock": "Caps", "Caps Lock": "Caps"}
@@ -48,6 +50,10 @@ var inverter_y := false
 var volume_geral := 1.0
 var volume_musica := 0.8
 var volume_efeitos := 1.0
+var volume_vozes := 1.0
+var voz_do_computador := true
+var legendas := true
+var tutorial_ligado := true
 var escala_interface := 1.0
 var escala_dialogo := 1.0
 var dificuldade := 1
@@ -61,7 +67,7 @@ var _alta_seguida := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for canal: String in ["Musica", "Efeitos"]:
+	for canal: String in ["Musica", "Efeitos", "Vozes"]:
 		AudioServer.add_bus()
 		AudioServer.set_bus_name(AudioServer.bus_count - 1, canal)
 	_ler()
@@ -81,7 +87,7 @@ func _process(delta: float) -> void:
 
 func _campos() -> Array[String]:
 	return ["qualidade", "janela", "tamanho", "vsync", "limite_fps", "nitidez", "campo_visao", "mostrar_fps", "sensibilidade", "inverter_y",
-		"volume_geral", "volume_musica", "volume_efeitos", "escala_interface", "escala_dialogo", "dificuldade"]
+		"volume_geral", "volume_musica", "volume_efeitos", "volume_vozes", "voz_do_computador", "legendas", "tutorial_ligado", "escala_interface", "escala_dialogo", "dificuldade"]
 
 
 func _ler() -> void:
@@ -141,6 +147,7 @@ func aplicar() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(volume_geral))
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Musica"), linear_to_db(volume_musica))
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Efeitos"), linear_to_db(volume_efeitos))
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Vozes"), linear_to_db(volume_vozes))
 	Engine.max_fps = limite_fps
 	if DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)

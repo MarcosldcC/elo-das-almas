@@ -14,7 +14,7 @@ var _pecas := 0
 
 
 func montar(dados: Dictionary) -> void:
-	var pedra := Acervo.material("lichen_rock", 1.4, Color("6b5650")).duplicate() as StandardMaterial3D
+	var pedra := Acervo.material("lichen_rock", 1.4, (dados.pedra as Color) * 1.7 if dados.has("pedra") else Color("6b5650")).duplicate() as StandardMaterial3D
 	pedra.uv1_world_triplanar = false
 	var lava := Formas.brilho(dados.cor, 3.0)
 	_tronco = Node3D.new()

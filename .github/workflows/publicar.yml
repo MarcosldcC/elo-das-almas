@@ -20,7 +20,7 @@ env:
 jobs:
   publicar:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 
@@ -48,7 +48,7 @@ jobs:
         run: |
           g=~/ferramenta/Godot_v${GODOT}_linux.x86_64
           $g --headless --import >/dev/null 2>&1 || true
-          timeout 600 $g --headless res://testes/roteiro.tscn | tee teste.log | grep -E "ok|FALHA|RESULTADO"
+          timeout 2400 $g --headless res://testes/roteiro.tscn | tee teste.log | grep -E "ok|FALHA|RESULTADO"
           grep -q "RESULTADO: TUDO CERTO" teste.log
 
       - name: Empacotar

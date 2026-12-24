@@ -12,8 +12,13 @@ RPG de ação 3D, Godot 4.8, GDScript tipado. Nomes de código em português.
 - Nomes, enredo e visual são próprios. Não usar nomes ou personagens de O Rei Caído (@dorben.ia).
 - O reino é carregado em pedaços de 96 m por distância (`scripts/mundo/pedacos.gd`), nunca por giro de câmera: carregar ao virar causaria trancos.
 - `Terreno`, `Plantas` (contas) e `Pedacos._calcular` rodam em outras threads: só ler dados prontos, nada de nós ou sorteio global.
-- Mudou `Regioes` ou `Terreno`: refazer `mapa.webp` com `ferramentas/desenhar_mapa.gd`.
+- Mudou `Regioes` ou `Terreno`: refazer `mapa.webp` com `ferramentas/desenhar_mapa.tscn`.
 - As cinco primeiras `FOGUEIRAS` e a ordem de `Lugares.escolher()` estão na gravação dos jogadores: não reordenar.
+- `Regioes` guarda só o reino atual (0 = Umbraval, 1 a 7 = reinos): trocar é `Regioes.usar(n)` e recarregar a cena por `Jogo.recarregar()`.
+- Dungeons ficam a y = -400 no mesmo mundo, com a superfície escondida. Só lá `Jogo.mundo.masmorra` não é nulo.
+- Modelos, animações e retratos novos vão em `extras/`; vozes em `vozes/`. Nome do arquivo de voz vem de `Falas.codigo()`: mudar o texto muda o nome.
+- `Jogo` grava na versão 3 e converte as antigas. Mudou o formato: subir a versão e converter.
+- Mudou dano, vida ou arma: medir com `testes/equilibrio.tscn -- todos` (alvo: chefe entre 25 e 90 s).
 - Imagens novas do código ficam em `sombreadores/imagens/`: mexer em `modelos`, `texturas`, `sons` ou `fontes` faz todos baixarem 111 MB de arte de novo.
 - Teleportar alguém exige `await mundo.aguardar(ponto)` antes, com a tela escura.
 - Quem nada tem `nada` em `criaturas.gd`; sem isso, para na margem.

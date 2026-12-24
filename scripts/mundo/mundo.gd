@@ -9,12 +9,17 @@ var fogueiras: Array[Vector3] = []
 var lugares: Array[Dictionary] = []
 var pedacos: Pedacos
 var clima: Clima
+var mecanica: Mecanica
 var _d := Vector2.ZERO ## leva as coordenadas da região em construção para o reino
 var _sorte := RandomNumberGenerator.new()
 var _barreira: Node3D
 var _nevoa: NoiseTexture2D
 var _ambiente: Environment
 var _sol: DirectionalLight3D
+var pontos: Array[Dictionary] = [] ## tudo em que se aperta a tecla de interagir
+var respiros: Array[Vector2] = [] ## jatos de ar ou vapor
+var masmorra: Masmorra
+var _ocultos: Array[Node3D] = []
 var _vivos: Array[CPUParticles3D] = []
 var _formas := {} ## malha -> colisão, repartida entre peças iguais
 var _revisar := 0.0
@@ -25,6 +30,9 @@ var _esperando := false
 func _ready() -> void:
 	_sorte.seed = 2026
 	Terreno.preparar()
+	Plantas.preparar()
+	if Regioes.reino == 0:
+		Terreno.aplainar(Missoes.PORTAIS, 24.0)
 	lugares = Lugares.escolher()
 	for lugar in lugares:
 		Terreno.aplainar(lugar.centro, lugar.raio)
@@ -34,6 +42,25 @@ func _ready() -> void:
 	pedacos.material_chao = _material_do_chao()
 	add_child(pedacos)
 	_criar_agua()
+	if Regioes.reino == 0:
+		_erguer_umbraval()
+	else:
+		Cenarios.erguer_reino(self)
+	_d = Vector2.ZERO
+	_criar_estradas()
+	_criar_pontes()
+	Lugares.erguer(self, lugares)
+	for ponto: Vector2 in Regioes.FOGUEIRAS:
+		_criar_fogueira(ponto)
+	clima = Clima.novo(_ambiente, _sol)
+	add_child(clima)
+	mecanica = Mecanica.nova()
+	add_child(mecanica)
+	Opcoes.mudou.connect(aplicar_qualidade)
+	aplicar_qualidade()
+
+
+func _erguer_umbraval() -> void:
 	_d = Regioes.D_REFUGIO
 	_criar_refugio()
 	_d = Regioes.D_LAGO
@@ -45,15 +72,9 @@ func _ready() -> void:
 	_d = Regioes.D_TRONO
 	_criar_trono()
 	_d = Vector2.ZERO
-	_criar_estradas()
-	_criar_pontes()
-	Lugares.erguer(self, lugares)
-	for ponto: Vector2 in Regioes.FOGUEIRAS:
-		_criar_fogueira(ponto)
-	clima = Clima.novo(_ambiente, _sol)
-	add_child(clima)
-	Opcoes.mudou.connect(aplicar_qualidade)
-	aplicar_qualidade()
+	Cenarios.vila_do_refugio(self)
+	Cenarios.circulo_dos_portais(self)
+	Cenarios.entradas_de_umbraval(self)
 
 
 func _process(delta: float) -> void:
@@ -111,11 +132,57 @@ func apressar(ligado: bool) -> void:
 
 ## Altura do chão em qualquer ponto do plano XZ.
 func altura(p: Vector2) -> float:
-	return Terreno.altura(p)
+	return Masmorra.FUNDO if masmorra else Terreno.altura(p)
 
 
 func no_chao(p: Vector2, acima := 0.0) -> Vector3:
-	return Vector3(p.x, Terreno.altura(p) + acima, p.y)
+	return Vector3(p.x, altura(p) + acima, p.y)
+
+
+## Dá para uma pessoa parar neste ponto?
+func pisavel(p: Vector2, nada := false) -> bool:
+	if masmorra:
+		return masmorra.pisavel(p)
+	return p.length() < Regioes.limite(p) + 20.0 and not Terreno.no_vazio(Terreno.altura(p)) and not Terreno.na_lava(p) and (nada or not Terreno.fundo_demais(p))
+
+
+# --- Dungeons -----------------------------------------------------------------------
+
+## Troca o reino por um andar. Quem chama já escureceu a tela e vai mover o jogador.
+func entrar_na_masmorra(nova: Masmorra) -> void:
+	sair_da_masmorra()
+	for no: Node in get_children():
+		if no is Node3D and (no as Node3D).visible and not no is Combatente:
+			(no as Node3D).visible = false
+			_ocultos.append(no)
+	clima.process_mode = Node.PROCESS_MODE_DISABLED
+	pedacos.process_mode = Node.PROCESS_MODE_DISABLED
+	masmorra = nova
+	add_child(nova)
+	var ar: Color = Masmorra.TEMAS[nova.tema].ar
+	_ambiente.background_mode = Environment.BG_COLOR
+	_ambiente.background_color = ar.darkened(0.5)
+	_ambiente.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_ambiente.ambient_light_color = ar.lightened(0.6)
+	_ambiente.ambient_light_energy = 1.7
+	_ambiente.fog_density = 0.011
+	_ambiente.fog_light_color = ar.lightened(0.12)
+
+
+func sair_da_masmorra() -> void:
+	if masmorra == null:
+		return
+	masmorra.queue_free()
+	masmorra = null
+	for no in _ocultos:
+		if is_instance_valid(no):
+			no.visible = true
+	_ocultos.clear()
+	clima.process_mode = Node.PROCESS_MODE_INHERIT
+	pedacos.process_mode = Node.PROCESS_MODE_INHERIT
+	_ambiente.background_mode = Environment.BG_SKY
+	_ambiente.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	clima._pintar()
 
 
 ## O mesmo, nas coordenadas da região que está sendo construída.
@@ -165,6 +232,13 @@ func _criar_luz() -> void:
 	var pintura := ShaderMaterial.new()
 	pintura.shader = load("res://sombreadores/ceu.gdshader")
 	pintura.set_shader_parameter("ruido", _nevoa)
+	if Regioes.reino > 0:
+		var f: Dictionary = Reinos.FICHAS[Regioes.reino]
+		sol.light_color = f.sol
+		sol.light_energy = f.luz
+		for par: String in ["alto", "horizonte"]:
+			pintura.set_shader_parameter(par, f.ceu[par])
+		pintura.set_shader_parameter("com_nuvens", 0.0 if f.mecanica == "ar" else 1.0)
 	var a := Environment.new()
 	a.background_mode = Environment.BG_SKY
 	a.sky = Sky.new()
@@ -210,20 +284,48 @@ func _material_do_chao() -> ShaderMaterial:
 	for nome: String in fotos:
 		material.set_shader_parameter(nome + "_c", load(Acervo.TEXTURAS % [fotos[nome], "color"]))
 		material.set_shader_parameter(nome + "_n", load(Acervo.TEXTURAS % [fotos[nome], "normal"]))
+	if Regioes.reino > 0:
+		var f: Dictionary = Reinos.FICHAS[Regioes.reino]
+		for par: Array in [["tom_a", f.chao.tom_a], ["tom_b", f.chao.tom_b], ["tom_rocha", f.chao.rocha]]:
+			var cor: Color = par[1]
+			material.set_shader_parameter(par[0], Vector3(cor.r, cor.g, cor.b))
+		material.set_shader_parameter("folhas", f.chao.folhas)
+		material.set_shader_parameter("claro", f.chao.claro)
+		material.set_shader_parameter("neve_em", f.chao.neve)
+		material.set_shader_parameter("brilho_do_mar", 0.32 if f.mecanica == "ar" else 0.0)
 	return material
 
 
 ## Rios e lagos são uma lâmina só: ela aparece onde o relevo desce abaixo do nível dela.
 func _criar_agua() -> void:
+	var ficha: Dictionary = Reinos.FICHAS[Regioes.reino].agua if Regioes.reino > 0 else {"modo": "agua"}
+	if ficha.modo == "":
+		return
 	var material := ShaderMaterial.new()
-	material.shader = load("res://sombreadores/agua.gdshader")
+	material.shader = load("res://sombreadores/%s.gdshader" % {"agua": "agua", "lodo": "agua", "gelo": "gelo", "lava": "lava", "nuvem": "nuvem"}[ficha.modo])
 	material.set_shader_parameter("ruido", _nevoa)
+	if ficha.has("raso"):
+		material.set_shader_parameter("raso", ficha.raso)
+		material.set_shader_parameter("fundo", ficha.fundo)
 	var forma := PlaneMesh.new()
-	forma.size = Vector2.ONE * 5600.0
+	forma.size = Vector2.ONE * (Regioes.LIMITE_MEDIO * 2.0 + 900.0)
+	if ficha.modo == "nuvem":
+		forma.size *= 2.0
+		forma.subdivide_width = 90
+		forma.subdivide_depth = 90
 	var lamina := Formas.malha(forma, material)
-	lamina.position.y = Terreno.NIVEL_AGUA
+	lamina.position.y = Terreno.NIVEL_AGUA if ficha.modo != "nuvem" else Terreno._base - 72.0
 	lamina.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(lamina)
+	if ficha.modo == "gelo":
+		var chao := StaticBody3D.new()
+		var colisor := CollisionShape3D.new()
+		var caixa := BoxShape3D.new()
+		caixa.size = Vector3(forma.size.x, 2.0, forma.size.y)
+		colisor.shape = caixa
+		colisor.position.y = Terreno.NIVEL_AGUA - 1.0
+		chao.add_child(colisor)
+		add_child(chao)
 
 
 # --- Peças ------------------------------------------------------------------------------------
@@ -321,9 +423,6 @@ func _particulas(posicao: Vector3, cor: Color, extensao: Vector3, quantidade: in
 # --- Regiões --------------------------------------------------------------------------------
 
 func _criar_refugio() -> void:
-	for casa: Array in [["house_a", Vector2(-14, 84), 0.6], ["house_b", Vector2(-3, 90), 0.05], ["house_a", Vector2(10, 91), -0.35],
-			["house_b", Vector2(-19, 73), 1.45], ["hut_patched", Vector2(18, 70), -1.9]]:
-		_por("construcoes/" + casa[0], casa[1], float(casa[2]), 1.15, true, -0.1)
 	_por("construcoes/shelter", Vector2(15, 81), -1.35, 1.35)
 	_por("construcoes/brazier", Vector2(12.6, 82.6), 0.3, 1.1)
 	_luz(_chao(Vector2(12.6, 82.6), 2.0), Color("ff8a3c"), 3.0, 10.0)
@@ -334,13 +433,13 @@ func _criar_refugio() -> void:
 	_por("construcoes/bench", Vector2(4.2, 74), -0.8)
 	for item: Array in [["barrel", 14.2, 77.2], ["barrel", 15.0, 76.6], ["cask", -8.6, 86], ["crate_a", 9.8, 64.4], ["crate_b", 6.0, 64.2],
 			["basket", 7.0, 67.4], ["bucket", -15, 78.4], ["crate_a", -16.2, 78], ["jug", 9.2, 67.6], ["pot", -6.2, 86.6], ["chest", 16.4, 73.4],
-			["dead_log", -20, 66], ["barrel", 4.8, 87.4]]:
+			["dead_log", -9, 52], ["barrel", 4.8, 87.4]]:
 		_por("objetos/" + item[0], Vector2(item[1], item[2]), _sorte.randf() * TAU)
 	for p: Vector2 in [Vector2(3, 58), Vector2(9, 60.5), Vector2(-9, 77), Vector2(6.4, 83.5)]:
 		_por("construcoes/post_lantern_lit", p, _sorte.randf() * TAU)
 		_luz(_chao(p, 3.0), Color("ffbe78"), 2.2, 10.0)
 	var muro := ["construcoes/drystone_a", "construcoes/drystone_b", "construcoes/drystone_low", "construcoes/drystone_gap"]
-	var cerca := [Vector2(-25, 80), Vector2(-24, 67), Vector2(-14, 60), Vector2(-3, 58), Vector2(12, 59), Vector2(24, 65), Vector2(25, 78), Vector2(19, 91)]
+	var cerca := [Vector2(-40, 90), Vector2(-39, 60), Vector2(-28, 43), Vector2(-3, 38), Vector2(18, 42), Vector2(38, 56), Vector2(46, 76), Vector2(36, 102), Vector2(6, 113), Vector2(-24, 105), Vector2(-40, 90)]
 	for i in cerca.size() - 1:
 		_fileira(muro, cerca[i], cerca[i + 1], 4.0, 1.0, 4.4)
 	_particulas(_chao(Vector2(0, 76), 3.0), Color("ffc78a"), Vector3(20, 3, 16), 30)

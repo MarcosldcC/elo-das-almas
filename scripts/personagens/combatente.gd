@@ -22,6 +22,13 @@ var corpo: Corpo
 var _empurrao := Vector3.ZERO
 var _atordoado := 0.0
 var _lento := 0.0
+var _veneno := 0.0 ## segundos restantes
+var _forca_veneno := 0.0
+var _cor_veneno := Color.WHITE
+var _pulso := 0.0
+var voa := false
+var vento := Vector3.ZERO
+var gravidade := GRAVIDADE
 ## Atravessa água funda. Quem não nada para na margem.
 var nada := false
 var nadando := false
@@ -75,6 +82,37 @@ func desacelerar(segundos: float) -> void:
 	_lento = maxf(_lento, segundos)
 
 
+## Veneno ou sangramento: fere um pouco a cada segundo.
+func envenenar(por_segundo: float, segundos: float, cor := Color("c86aff")) -> void:
+	_forca_veneno = maxf(por_segundo, _forca_veneno if _veneno > 0.0 else 0.0)
+	_veneno = maxf(_veneno, segundos)
+	_cor_veneno = cor
+
+
+func _sofrer_veneno(delta: float) -> void:
+	if _veneno <= 0.0 or morto:
+		return
+	_veneno -= delta
+	_pulso += delta
+	if _pulso < 1.0:
+		return
+	_pulso = 0.0
+	perder_vida(_forca_veneno, _cor_veneno)
+
+
+## Dano que não vem de um golpe: sem empurrão, sem aparar.
+func perder_vida(valor: float, cor: Color, texto := "") -> void:
+	if morto:
+		return
+	vida = maxf(vida - valor, 0.0)
+	Efeitos.numero(centro() + Vector3.UP * raio * 2.0, texto if texto != "" else str(ceili(valor)), cor, 0.85)
+	vida_mudou.emit()
+	if vida <= 0.0:
+		morto = true
+		_ao_morrer()
+		morreu.emit(self)
+
+
 func centro() -> Vector3:
 	return global_position + Vector3.UP * raio * 2.2
 
@@ -106,19 +144,20 @@ func frente() -> Vector3:
 ## Aplica o movimento pedido somando gravidade, empurrão e separação dos vizinhos.
 func deslocar(desejado: Vector3, delta: float) -> void:
 	_lento = maxf(_lento - delta, 0.0)
+	_sofrer_veneno(delta)
 	var fator := 0.4 if _lento > 0.0 else 1.0
 	_empurrao = _empurrao.move_toward(Vector3.ZERO, 22.0 * delta)
 	_sentir_agua()
 	if nadando:
 		fator *= RITMO_NADO
-	var plano := desejado * fator + _empurrao + _separacao()
-	if not nada and global_position.y < 3.0:
+	var plano := desejado * fator + _empurrao + _separacao() + vento
+	if not nada and not voa and Jogo.mundo.masmorra == null and global_position.y < 3.0:
 		plano = _parar_na_margem(plano)
 	if nadando:
 		var boiar := (Terreno.NIVEL_AGUA - LINHA_DAGUA * corpo.scale.y - global_position.y) * 5.0
 		velocity = Vector3(plano.x, clampf(boiar, -6.0, 5.0), plano.z)
 	else:
-		velocity = Vector3(plano.x, velocity.y - GRAVIDADE * delta, plano.z)
+		velocity = Vector3(plano.x, velocity.y - gravidade * delta, plano.z)
 		if is_on_floor() and velocity.y < 0.0:
 			velocity.y = -1.0
 	move_and_slide()
@@ -127,7 +166,7 @@ func deslocar(desejado: Vector3, delta: float) -> void:
 
 ## Só vale a conta do relevo quando os pés já estão abaixo do nível da água.
 func _sentir_agua() -> void:
-	if global_position.y > Terreno.NIVEL_AGUA - 0.8:
+	if global_position.y > Terreno.NIVEL_AGUA - 0.8 or Jogo.mundo.masmorra != null:
 		nadando = false
 	else:
 		nadando = nada and Terreno.fundo_demais(Vector2(global_position.x, global_position.z))
@@ -138,6 +177,8 @@ func _parar_na_margem(plano: Vector3) -> Vector3:
 		return plano
 	var passo := plano.normalized() * (raio + 0.7)
 	var adiante := Vector2(global_position.x + passo.x, global_position.z + passo.z)
+	if Terreno._agua != "agua" and Terreno._agua != "lava":
+		return plano
 	if Terreno.margem(adiante) > 1.0 or Terreno.altura(adiante) > -0.7:
 		return plano
 	return Vector3.ZERO
@@ -160,6 +201,11 @@ func _separacao() -> Vector3:
 
 
 func _manter_no_mundo() -> void:
+	if Jogo.mundo.masmorra != null:
+		if global_position.y < Masmorra.FUNDO - 6.0:
+			global_position = Jogo.mundo.masmorra.ponto_seguro(global_position)
+			velocity = Vector3.ZERO
+		return
 	var plano := Vector2(global_position.x, global_position.z)
 	var limite := Regioes.limite(plano) + 3.0
 	if plano.length() > limite:

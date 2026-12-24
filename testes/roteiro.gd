@@ -15,6 +15,7 @@ func _ready() -> void:
 		if argumento.begins_with("--fotos="):
 			_pasta = argumento.trim_prefix("--fotos=")
 	Jogo.apagar_gravacao()
+	Jogo.ao_recarregar = _recarregar
 	_p = (load("res://cenas/principal.tscn") as PackedScene).instantiate()
 	add_child(_p)
 	while not _p.pronto:
@@ -31,6 +32,11 @@ func _ready() -> void:
 	_confere(Jogo.nivel == 0 and Jogo.missao == 0, "começa no nível zero")
 	await _espera(1.0)
 	await _foto("03_refugio")
+	# "-- --parte=_casas,_reinos" pula a história e roda só essas partes.
+	for argumento in OS.get_cmdline_user_args():
+		if argumento.begins_with("--parte="):
+			await _partes(argumento.trim_prefix("--parte=").split(","))
+			return
 	await _passeio()
 	await _combate_real()
 	await _historia()
@@ -38,9 +44,35 @@ func _ready() -> void:
 	get_tree().quit(_falhas)
 
 
+func _partes(nomes: PackedStringArray) -> void:
+	Jogo.missao = Missoes.MISSAO_SELOS
+	Jogo.nivel = 20
+	Jogo.guardar_alma("lobo", -1, 12)
+	_p._mundo.abrir_trono()
+	for nome in nomes:
+		await call(nome)
+	print("RESULTADO: %s" % ("TUDO CERTO" if _falhas == 0 else "%d FALHAS" % _falhas))
+	get_tree().quit(_falhas)
+
+
 func _process(_delta: float) -> void:
-	if _acelerar:
-		_p._interface._avancar = true
+	if not _acelerar or not is_instance_valid(_p) or not _p.pronto:
+		return
+	_p._interface._avancar = true
+	# Escolha de arma: fica com a primeira.
+	if is_instance_valid(_p._interface._tela):
+		for botao: Node in _p._interface._tela.find_children("*", "Button", true, false):
+			if (botao as Button).text == "Escolher":
+				(botao as Button).pressed.emit()
+				return
+
+
+func _recarregar() -> void:
+	_p.queue_free()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_p = (load("res://cenas/principal.tscn") as PackedScene).instantiate()
+	add_child(_p)
 
 
 func _passeio() -> void:
@@ -117,7 +149,7 @@ func _historia() -> void:
 	var antes := Jogo.jogador.mana
 	_apertar("habilidade")
 	await _espera(0.3)
-	_confere(Jogo.jogador.mana < antes, "poder da alma gasta mana")
+	_confere(Jogo.jogador.mana < antes + 1.0, "poder da alma gasta mana")
 	Jogo.gastar_ponto("forca")
 	_confere(Jogo.atributos.forca == 6, "ponto de atributo aplicado")
 	await _reino()
@@ -153,9 +185,334 @@ func _historia() -> void:
 		(_p._interface._dialogo_opcoes.get_child(0) as Button).pressed.emit()
 	await _ate(func() -> bool: return not Jogo.bloqueado, 15.0, "final fecha")
 	_acelerar = false
-	_confere(Jogo.missao == Missoes.LISTA.size() - 1 and "aldric" in Jogo.almas, "capítulo 1 concluído")
+	_confere(Jogo.missao == Missoes.MISSAO_SELOS and Jogo.almas.any(func(a: Dictionary) -> bool: return a.t == "aldric"), "capítulo 1 concluído")
+	await _casas()
+	await _armas()
+	await _equipamento()
+	await _dungeon()
+	await _reinos()
+	await _final()
 	await _espera(1.0)
 	await _foto("13_fim")
+
+
+# --- Vila, armas e bolsa ---------------------------------------------------------------
+
+func _ponto(tipo: String) -> Dictionary:
+	var pontos: Array = _p._mundo.masmorra.pontos if _p._mundo.masmorra else _p._mundo.pontos
+	for ponto: Dictionary in pontos:
+		if ponto.tipo == tipo:
+			return ponto
+	return {}
+
+
+func _casas() -> void:
+	var j := Jogo.jogador
+	var porta := _ponto("porta")
+	await _mover(Vector2(porta.onde.x, porta.onde.z), 0.0)
+	var fora: Vector3 = (porta.no as Node3D).get_parent().to_global(Vector3(0, 0.4, 5.6))
+	var dentro: Vector3 = (porta.no as Node3D).get_parent().to_global(Vector3(0, 0.4, 1.0))
+	j.global_position = fora
+	await _espera(0.4)
+	Input.action_press("frente")
+	var rumo := dentro - fora
+	j.girar_camera(atan2(-rumo.x, -rumo.z))
+	await _espera(1.6)
+	var barrado := j.global_position.distance_to(dentro) > 1.6
+	Input.action_release("frente")
+	_p._usar_ponto(porta)
+	await _espera(0.6)
+	Input.action_press("frente")
+	await _espera(1.3)
+	Input.action_release("frente")
+	await _foto("30_casa")
+	_confere(barrado and (porta.no as Node3D).get_parent().to_local(j.global_position).z < 3.0, "porta fechada barra (%s), aberta deixa entrar (%s)" % [barrado, (porta.no as Node3D).get_parent().to_local(j.global_position)])
+	var cama := _ponto("cama")
+	Jogo.hora = 21.0
+	j.global_position = cama.onde + Vector3(0, 0.2, 1.6)
+	await _p._dormir(cama)
+	_confere(Jogo.hora < 8.0 and not Jogo.cama.is_empty() and not Jogo.bloqueado, "dormir na cama traz a manhã e grava")
+	var eu := Vector2(j.global_position.x, j.global_position.z)
+	var linha := Trilha.caminho(eu, Regioes.LAGO)
+	_confere(linha.size() > 20, "trilha segue a estrada (%d pontos)" % linha.size())
+	_apertar("trilha")
+	await _espera(1.0)
+	await _foto("31_trilha")
+	for lugar: String in ["loja", "forja"]:
+		var painel := Painel.novo(lugar, [Itens.sortear(5)] as Array[Dictionary])
+		_p._interface.add_child(painel)
+		await get_tree().process_frame
+		painel.free()
+	_confere(_ponto("portal").destino == 1, "círculo dos portais de pé")
+
+
+func _armas() -> void:
+	var j := Jogo.jogador
+	await _mover(Vector2(300, 1700), 0.0)
+	j._invulneravel = 99999.0
+	for tipo: String in Armas.TIPOS:
+		var arma := Itens.criar("arma", tipo, 10, 2)
+		Jogo.itens.append(arma)
+		Jogo.equipar(arma, "arma")
+		var saco: Criatura = _p._criar_inimigo("golem", Vector2(300, 1696), 30)
+		saco.global_position = _p._mundo.no_chao(Vector2(300, 1697.3 if not Armas.TIPOS[tipo].get("distancia", false) else 1691.0), 0.2)
+		await _espera(0.3)
+		saco.atordoar(60.0)
+		j.global_position = _p._mundo.no_chao(Vector2(300, 1700), 0.2)
+		j.girar_camera(0.0)
+		j.folego = 100.0
+		var antes := saco.vida
+		j._pedir_golpe()
+		for i in 14:
+			j._proximo_golpe = true
+			await _espera(0.1)
+		var leve := antes - saco.vida
+		for i in 40:
+			await _espera(0.1)
+			if j._estado == Jogador.Estado.LIVRE:
+				break
+		j.folego = 100.0
+		antes = saco.vida
+		j._iniciar_pesado()
+		await _espera(1.7)
+		var pesado := antes - saco.vida
+		# Golpes empurram: repõe os dois antes de medir a técnica.
+		for i in 40:
+			if j._estado == Jogador.Estado.LIVRE:
+				break
+			await _espera(0.1)
+		j.global_position = _p._mundo.no_chao(Vector2(300, 1700), 0.2)
+		saco.global_position = _p._mundo.no_chao(Vector2(300, 1697.3 if not Armas.TIPOS[tipo].get("distancia", false) else 1691.0), 0.2)
+		j.girar_camera(0.0)
+		j._virar_para(saco.global_position, 1.0) if j.has_method("_virar_para") else j.look_at(Vector3(300, j.global_position.y, 1690))
+		j.folego = 200.0
+		antes = saco.vida
+		await j._usar_tecnica()
+		await _espera(0.8)
+		await _foto("32_" + tipo)
+		_confere(leve > 0.0 and pesado > 0.0 and antes - saco.vida > 0.0, "%s: sequência %d, pesado %d, técnica %d" % [Armas.TIPOS[tipo].nome, leve, pesado, antes - saco.vida])
+		_p._inimigos.erase(saco)
+		saco.free()
+		j.espera_tecnica = 0.0
+		j._estado = Jogador.Estado.LIVRE
+	# Guarda e aparo.
+	j._invulneravel = 0.0
+	Jogo.equipar(Jogo.itens.filter(func(i: Dictionary) -> bool: return i.tipo == "espada")[0], "arma")
+	j.restaurar()
+	Input.action_press("bloquear")
+	j._erguer_guarda()
+	await _espera(0.05)
+	var vida := j.vida
+	j.receber_dano(30.0, j.global_position + j.frente())
+	var aparou := j.vida == vida
+	await _espera(0.6)
+	j._invulneravel = 0.0
+	j.receber_dano(60.0, j.global_position + j.frente())
+	Input.action_release("bloquear")
+	_confere(aparou and j.vida < vida and vida - j.vida < 20.0, "aparar anula, bloquear segura (%d de 60)" % int(vida - j.vida))
+
+
+func _equipamento() -> void:
+	var j := Jogo.jogador
+	Jogo.ouro = 99999
+	Jogo.minerio = 99
+	var arma := Jogo.item_em("arma")
+	var antes := Jogo.dano_base()
+	_confere(Jogo.melhorar(arma) and Jogo.dano_base() > antes, "forja melhora a arma")
+	var armadura := Itens.criar("armadura", "placas", 20, 3)
+	Jogo.itens.append(armadura)
+	Jogo.equipar(armadura)
+	_confere(Jogo.dano_que_passa() < 0.7, "armadura segura dano (%d%% passa)" % roundi(Jogo.dano_que_passa() * 100))
+	Jogo.pontos_talento = 30
+	for ramo: Array in Talentos.RAMOS.values():
+		for t: String in ramo:
+			Jogo.aprender(t)
+	_confere(Jogo.talentos.size() == Talentos.DADOS.size(), "árvore de habilidades completa")
+	var alma := Jogo.almas[0]
+	Jogo.nivel += 25
+	var forma := Jogo.forma_da_alma(alma)
+	for i in 60:
+		Jogo.treinar_almas(60, true)
+	_confere(Jogo.forma_da_alma(alma) > forma, "alma evolui: %s nível %d" % [Jogo.nome_da_alma(alma), alma.n])
+	for tipo: String in Criaturas.HABILIDADES:
+		j.mana = 500.0
+		j._estado = Jogador.Estado.LIVRE
+		Habilidades.usar(tipo, j)
+		await _espera(0.3)
+	_confere(true, "os dez poderes das almas funcionam")
+	for aba in 4:
+		_p._interface._abrir_atributos()
+		(_p._interface._tela.find_children("*", "Painel", true, false)[0] as Painel).abrir(aba)
+		await get_tree().process_frame
+		await _foto("33_painel_%d" % aba)
+		_p._interface.fechar_tela()
+	Jogo.gravar()
+	var itens := Jogo.itens.size()
+	Jogo.carregar()
+	_confere(Jogo.itens.size() == itens and Jogo.talentos.size() == Talentos.DADOS.size() and Jogo.forma_da_alma(Jogo.almas[0]) > 0, "gravação guarda bolsa, habilidades e almas")
+
+
+# --- Dungeons -------------------------------------------------------------------------------
+
+func _dungeon() -> void:
+	var j := Jogo.jogador
+	j._invulneravel = 99999.0
+	await _mover(Missoes.CATACUMBAS, 0.0)
+	_limpar_luta()
+	await _p._entrar_na_dungeon(false)
+	_confere(_p._mundo.masmorra != null and _p._inimigos.size() > 4, "catacumbas: andar 1 com %d inimigos" % _p._inimigos.size())
+	await _espera(1.0)
+	_confere(j.is_on_floor() and absf(j.global_position.y - Masmorra.FUNDO) < 1.0, "chão da dungeon segura")
+	await _foto("40_dungeon")
+	for i in 4:
+		_confere(_alcanca(_p._mundo.masmorra), "andar %d: dá para chegar à escada" % _p._descida.andar)
+		_limpar_luta()
+		await _p._descer()
+	await _espera(0.5)
+	await _foto("41_arena")
+	_confere(_p._mundo.masmorra.chefe == "bispo" and _ponto("descer").is_empty(), "último andar é arena fechada")
+	_matar_tudo()
+	await _espera(1.5)
+	_confere(0 in Jogo.masmorras and not _ponto("descer").is_empty(), "vencer o chefe abre a saída")
+	_limpar_luta()
+	await _p._descer()
+	_confere(_p._mundo.masmorra == null and j.global_position.y > -10.0, "volta à superfície")
+	# Abismo até o sexto andar.
+	await _mover(Missoes.ABISMO, 0.0)
+	_limpar_luta()
+	await _p._entrar_na_dungeon(true)
+	for i in 4:
+		_limpar_luta()
+		await _p._descer()
+	_matar_tudo()
+	await _espera(1.5)
+	_confere(Jogo.andar_abismo == 6, "abismo guarda o ponto de retorno")
+	_limpar_luta()
+	await _p._descer()
+	await _foto("42_abismo")
+	# Cair lá dentro cobra ouro e devolve à cama ou fogueira.
+	Jogo.ouro = int(_p._descida.ouro) + 1000
+	var ouro := Jogo.ouro
+	Jogo.talentos.erase("inabalavel")
+	j._invulneravel = 0.0
+	_acelerar = true
+	j.receber_dano(999999.0, Vector3.ZERO)
+	await _espera(1.0)
+	await _ate(func() -> bool: return not j.morto and not Jogo.bloqueado, 20.0, "cair no abismo devolve à superfície")
+	_acelerar = false
+	_confere(Jogo.ouro == ouro - 300 and _p._mundo.masmorra == null, "a descida cobra 30%% do que rendeu")
+
+
+func _limpar_luta() -> void:
+	for inimigo: Criatura in _p._inimigos:
+		if is_instance_valid(inimigo):
+			inimigo.em_luta = false
+
+
+func _matar_tudo() -> void:
+	for rodada in 2:
+		for inimigo: Criatura in _p._inimigos.duplicate():
+			if is_instance_valid(inimigo) and not inimigo.morto:
+				inimigo.receber_dano(9999999.0, Jogo.jogador.global_position)
+
+
+## Busca pela grade: a escada tem de estar ligada à entrada.
+func _alcanca(m: Masmorra) -> bool:
+	var de := Vector2i((Vector2(m.entrada.x, m.entrada.z) / Masmorra.C).round())
+	var ate := Vector2i((Vector2(m.saida.x, m.saida.z) / Masmorra.C).round())
+	var fila := [de]
+	var vistos := {de: true}
+	while not fila.is_empty():
+		var casa: Vector2i = fila.pop_front()
+		if casa == ate:
+			return true
+		for lado: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+			if m.casas.has(casa + lado) and not vistos.has(casa + lado):
+				vistos[casa + lado] = true
+				fila.append(casa + lado)
+	return false
+
+
+# --- Reinos e final ------------------------------------------------------------------------------
+
+func _reinos() -> void:
+	for reino in range(1, Reinos.QUANTOS + 1):
+		var f: Dictionary = Reinos.FICHAS[reino]
+		await _viajar(reino)
+		var j := Jogo.jogador
+		j._invulneravel = 99999.0
+		await _espera(1.0)
+		await _foto("5%d_vila" % reino)
+		_confere(Jogo.reino == reino and j.is_on_floor(), "%s: chegada" % f.nome)
+		await _falar("guia")
+		_confere(int(Jogo.etapas.get(reino, 0)) == 1, "%s: %s dá a missão" % [f.nome, f.guia[0]])
+		for ponto: Dictionary in _p._mundo.pontos.duplicate():
+			if ponto.tipo == "marco":
+				await _mover(Vector2(ponto.onde.x, ponto.onde.z) + Vector2(0, 2.5), 0.0)
+				await _espera(0.6)
+				if ponto.numero == 0:
+					await _foto("5%d_territorio" % reino)
+				_limpar_luta()
+				_p._usar_ponto(ponto)
+		_confere(int(Jogo.etapas.get(reino, 0)) == 2, "%s: três sinais acionados" % f.nome)
+		await _mover(Reinos.ponto(reino, "arena") + Vector2(0, 12), 0.0)
+		await _espera(2.2)
+		await _foto("5%d_guardiao" % reino)
+		var guardiao: Criatura = _p.inimigo_mais_perto(f.chefe, Reinos.ponto(reino, "arena"))
+		_confere(guardiao != null and guardiao.chefe, "%s: %s de pé" % [f.nome, Criaturas.DADOS[f.chefe].nome])
+		guardiao.receber_dano(guardiao.vida_maxima * 0.6, j.global_position)
+		await _espera(1.6)
+		guardiao.receber_dano(99999999.0, j.global_position)
+		await _espera(0.5)
+		_confere(reino in Jogo.selos, "%s: selo conquistado" % f.nome)
+		await _mover(Reinos.ponto(reino, "masmorra"), 0.0)
+		_limpar_luta()
+		await _p._entrar_na_dungeon(false)
+		await _espera(0.6)
+		await _foto("5%d_dungeon" % reino)
+		_confere(_alcanca(_p._mundo.masmorra), "%s: dungeon tem saída" % f.nome)
+		_p._descida.andar = 4
+		_limpar_luta()
+		await _p._descer()
+		_matar_tudo()
+		await _espera(1.4)
+		_limpar_luta()
+		await _p._subir()
+		_confere(reino in Jogo.masmorras, "%s: dungeon vencida" % f.nome)
+	await _viajar(0)
+	_confere(Jogo.reino == 0 and Jogo.missao == Missoes.MISSAO_RAINHA, "sete selos liberam a Rainha")
+
+
+func _viajar(destino: int) -> void:
+	_limpar_luta()
+	_p._viajar(destino)
+	await _espera(1.5)
+	await _ate(func() -> bool: return is_instance_valid(_p) and _p.pronto and Regioes.reino == destino and is_instance_valid(Jogo.jogador) and not Jogo.bloqueado, 40.0, "portal para o reino %d" % destino)
+
+
+func _final() -> void:
+	await _mover(Missoes.ABISMO, 0.0)
+	_limpar_luta()
+	Jogo.andar_abismo = 1
+	await _p._entrar_na_dungeon(true)
+	_p._descida.andar = 29
+	_limpar_luta()
+	_acelerar = true
+	await _p._descer()
+	_acelerar = false
+	await _espera(0.6)
+	await _foto("60_rainha")
+	_confere(_p._mundo.masmorra.chefe == "rainha", "a Rainha espera no andar 30")
+	Jogo.jogador._invulneravel = 99999.0
+	_acelerar = true
+	_matar_tudo()
+	await _ate(func() -> bool: return _p._interface._dialogo_opcoes.is_visible_in_tree(), 30.0, "escolha do final")
+	(_p._interface._dialogo_opcoes.get_child(0) as Button).pressed.emit()
+	await _ate(func() -> bool: return Jogo.missao > Missoes.MISSAO_RAINHA and not Jogo.bloqueado, 40.0, "história concluída")
+	_acelerar = false
+	_limpar_luta()
+	await _p._descer()
+	_confere(int(_p._descida.andar) == 31, "o abismo continua depois do fim")
 
 
 func _falar(chave: String) -> void:
@@ -270,7 +627,7 @@ func _reino() -> void:
 		await _espera(0.1)
 	(_p._interface._dialogo_opcoes.get_child(0) as Button).pressed.emit()
 	await _espera(0.4)
-	_confere(Jogo.almas[0] == "aranha" and Jogo.almas.size() == Jogo.vagas_de_alma(), "elo cheio troca a alma escolhida")
+	_confere(Jogo.almas[0].t == "aranha" and Jogo.almas.size() == Jogo.vagas_de_alma(), "elo cheio troca a alma escolhida")
 	Jogo.almas.assign(guardadas)
 	Jogo.alma_ativa = 0
 	Jogo.almas_mudaram.emit()

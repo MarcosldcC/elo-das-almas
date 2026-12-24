@@ -26,6 +26,11 @@ static func peca(nome: String) -> Texture2D:
 	return _pecas[nome]
 
 
+## Os quatro primeiros poderes têm desenho; os outros usam o da alma, na cor do elemento.
+static func icone_do_poder(tipo: String) -> Texture2D:
+	return peca("icone_" + tipo) if ResourceLoader.exists(UI % ("icone_" + tipo)) else peca("icone_mana" if tipo in ["nevasca", "mare"] else "icone_alma")
+
+
 ## Moldura que estica pelo meio e mantém os cantos.
 static func moldura(nome: String, corte: float, margem_x: float, margem_y := -1.0, corte_y := -1.0) -> StyleBoxTexture:
 	var s := StyleBoxTexture.new()

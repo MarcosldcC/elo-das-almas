@@ -1,0 +1,10 @@
+Animated Monster Pack by Quaternius
+https://quaternius.com/packs/animatedmonster.html
+
+License: Creative Commons Zero (CC0 1.0)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Free to use in personal, educational and commercial projects. Credit is not required; we credit Quaternius anyway.
+
+Files in this project: extras/criaturas/dragao.glb and extras/animacoes/Dragon_*.glb, converted to GLB, with horns and
+colours added by code.

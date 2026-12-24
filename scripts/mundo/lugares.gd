@@ -2,7 +2,9 @@ class_name Lugares
 ## Pontos de interesse espalhados pelo reino: cada um tem construção, guardas e baú.
 
 const QUANTOS := 74
+const QUANTOS_NOS_REINOS := 28
 const AFASTAMENTO := 205.0
+const AFASTAMENTO_NOS_REINOS := 150.0
 const DESCOBRIR := 34.0
 const TIPOS := {
 	"acampamento": {"nome": "Acampamento", "raio": 13.0, "guardas": ["ladrao", "ladrao", "ladrao"]},
@@ -22,18 +24,23 @@ const DONOS := ["do Corvo", "da Viúva", "do Sino Rachado", "dos Três Irmãos",
 ## Sempre os mesmos lugares para todo mundo: a gravação guarda só o número deles.
 static func escolher() -> Array[Dictionary]:
 	var sorte := RandomNumberGenerator.new()
-	sorte.seed = 90210
+	sorte.seed = 90210 + Regioes.reino * 7
+	var alem := Regioes.reino > 0
+	var quantos := QUANTOS_NOS_REINOS if alem else QUANTOS
+	var afastar := AFASTAMENTO_NOS_REINOS if alem else AFASTAMENTO
 	var lista: Array[Dictionary] = []
 	var usados := {}
 	for tentativa in 6000:
-		if lista.size() >= QUANTOS:
+		if lista.size() >= quantos:
 			break
-		var p := Vector2(sorte.randf_range(-1, 1), sorte.randf_range(-1, 1)) * 2300.0
+		var p := Vector2(sorte.randf_range(-1, 1), sorte.randf_range(-1, 1)) * (Regioes.LIMITE_MEDIO - 50.0)
 		if p.length() > Regioes.limite(p) - 70.0 or Terreno.margem(p) < 32.0 or Terreno.distancia_da_estrada(p) < 24.0:
 			continue
-		if Regioes.LISTA.any(func(r: Dictionary) -> bool: return p.distance_to(r.centro) < 170.0):
+		if Regioes.LISTA.any(func(r: Dictionary) -> bool: return p.distance_to(r.centro) < (100.0 if alem else 170.0)):
 			continue
-		if lista.any(func(o: Dictionary) -> bool: return p.distance_to(o.centro) < AFASTAMENTO):
+		if not alem and p.distance_to(Missoes.PORTAIS) < 60.0:
+			continue
+		if lista.any(func(o: Dictionary) -> bool: return p.distance_to(o.centro) < afastar):
 			continue
 		var tipo: String = TIPOS.keys()[lista.size() % TIPOS.size()]
 		var ficha: Dictionary = TIPOS[tipo]
@@ -49,7 +56,10 @@ static func escolher() -> Array[Dictionary]:
 static func guardas(lista: Array[Dictionary]) -> Array:
 	var fichas := []
 	for i in lista.size():
-		var tipos: Array = TIPOS[lista[i].tipo].guardas
+		var tipos: Array = (TIPOS[lista[i].tipo].guardas as Array).duplicate()
+		if Regioes.reino > 0:
+			for k in tipos.size():
+				tipos[k] = Regioes.FAUNA[0][(i + k) % (Regioes.FAUNA[0] as Array).size()]
 		for k in tipos.size():
 			var p: Vector2 = lista[i].centro + Vector2.from_angle(float(lista[i].giro) + k * TAU / tipos.size()) * (4.0 + k % 2 * 2.5)
 			# O primeiro guarda é o mais forte.
@@ -119,7 +129,8 @@ static func _montar(m: Mundo, tipo: String, giro: float) -> void:
 			m._por("objetos/branches", onde.call(3.4, 3.0), giro, 1.6, false)
 			m._por("construcoes/coffin", onde.call(5.4, 5.4), giro)
 		"cabana":
-			m._por("construcoes/" + ("hut_patched" if s.randf() < 0.5 else "house_b"), onde.call(3.4, 5.0), -giro, 1.15, true, -0.1)
+			var p: Vector2 = m._d + onde.call(3.4, 4.6)
+			Casas.erguer(m, p, Cenarios._virado_para(p, m._d), Cenarios.estilo(), "lar")
 			m._por("construcoes/sunken_cart", onde.call(5.6, 7.5), giro)
 			for item: Array in [["barrel", 2.2, 5.0], ["bucket", 2.0, 4.0], ["basket", 4.8, 3.2], ["crate_a", 1.8, 6.2]]:
 				m._por("objetos/" + item[0], onde.call(item[1], item[2]), s.randf() * TAU)

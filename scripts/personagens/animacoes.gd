@@ -16,7 +16,7 @@ static func biblioteca(chave: String, arquivos: Array, esqueleto: Skeleton3D, ra
 		return _prontas[chave]
 	var livro := AnimationLibrary.new()
 	for arquivo: String in arquivos:
-		var fonte: Node = (load(PASTA + arquivo + ".glb") as PackedScene).instantiate()
+		var fonte: Node = (load(arquivo if arquivo.begins_with("res://") else PASTA + arquivo + ".glb") as PackedScene).instantiate()
 		var tocador: AnimationPlayer = fonte.find_children("*", "AnimationPlayer", true, false)[0]
 		for nome in tocador.get_animation_list():
 			livro.add_animation(nome, _adaptar(tocador.get_animation(nome), fonte, esqueleto, raiz))

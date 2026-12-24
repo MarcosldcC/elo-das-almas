@@ -19,7 +19,6 @@ const SAIA := 4.0 ## desce as bordas para esconder frestas entre pedaços
 const CELULA_ARVORE := 48.0
 const CELULA_CAPIM := 32.0
 const PASSO_HORIZONTE := 50.0
-const LADO_HORIZONTE := 5800.0
 ## Por qualidade: anéis carregados, alcance das árvores inteiras, do capim, fartura do capim.
 const ANEIS := [6, 5, 4]
 const ALCANCE_ARVORE := [104.0, 86.0, 66.0]
@@ -386,13 +385,14 @@ func _preparar_cartela() -> void:
 
 ## O reino inteiro em uma malha grossa: montanhas e vales que se veem de longe.
 func _criar_horizonte() -> void:
-	var n := int(LADO_HORIZONTE / PASSO_HORIZONTE)
+	var lado_total := Regioes.LIMITE_MEDIO * 2.0 + 1100.0
+	var n := int(lado_total / PASSO_HORIZONTE)
 	var linha := n + 1
 	var alturas := PackedFloat32Array()
 	alturas.resize(linha * linha)
 	for i in alturas.size():
 		@warning_ignore("integer_division")
-		alturas[i] = Terreno.altura(Vector2(i % linha, i / linha) * PASSO_HORIZONTE - Vector2.ONE * LADO_HORIZONTE * 0.5)
+		alturas[i] = Terreno.altura(Vector2(i % linha, i / linha) * PASSO_HORIZONTE - Vector2.ONE * lado_total * 0.5)
 	var pontos := PackedVector3Array()
 	var normais := PackedVector3Array()
 	var cores := PackedColorArray()
@@ -400,7 +400,7 @@ func _criar_horizonte() -> void:
 	for y in linha:
 		for x in linha:
 			var i := y * linha + x
-			var p := Vector2(x, y) * PASSO_HORIZONTE - Vector2.ONE * LADO_HORIZONTE * 0.5
+			var p := Vector2(x, y) * PASSO_HORIZONTE - Vector2.ONE * lado_total * 0.5
 			var dx := alturas[y * linha + maxi(x - 1, 0)] - alturas[y * linha + mini(x + 1, n)]
 			var dy := alturas[maxi(y - 1, 0) * linha + x] - alturas[mini(y + 1, n) * linha + x]
 			pontos.append(Vector3(p.x, alturas[i] - 1.5, p.y))
@@ -419,6 +419,15 @@ func _criar_horizonte() -> void:
 	malha.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, partes)
 	_material_horizonte = ShaderMaterial.new()
 	_material_horizonte.shader = load("res://sombreadores/horizonte.gdshader")
+	if Regioes.reino > 0:
+		var f: Dictionary = Reinos.FICHAS[Regioes.reino]
+		var chao := (f.chao.tom_a as Color) * 0.24
+		var copa := (f.arvores[0][2][0] as Color).srgb_to_linear() * 0.6
+		_material_horizonte.set_shader_parameter("campo", Vector3(chao.r, chao.g, chao.b))
+		_material_horizonte.set_shader_parameter("copas", Vector3(copa.r, copa.g, copa.b))
+		_material_horizonte.set_shader_parameter("rocha", Vector3(f.chao.rocha.r, f.chao.rocha.g, f.chao.rocha.b) * 0.18)
+		_material_horizonte.set_shader_parameter("neve_em", f.chao.neve + 10.0)
+		_material_horizonte.set_shader_parameter("densidade", f.mata)
 	var no := Formas.malha(malha, _material_horizonte)
 	no.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(no)

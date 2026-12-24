@@ -20,8 +20,6 @@ func _ready() -> void:
 	camera.rotation_degrees.y = 6
 	for i in 6:
 		var c := Corpo.criar(Jogador.DADOS_CORPO) as CorpoHumano
-		c.definir_item("silver_dagger", false)
-		c.definir_item("black_longsword", false)
 		add_child(c)
 		c.position = Vector3(-3.0 + (i % 3) * 3.2, 0.2 if i > 2 else 2.4, 0)
 		c.rotation.y = PI * 0.5
